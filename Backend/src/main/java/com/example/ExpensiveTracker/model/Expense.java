@@ -38,7 +38,8 @@ public class Expense {
     // Batched, so a page of expenses loads its tags in one extra query rather than one each.
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "expense_tag", joinColumns = @JoinColumn(name = "expense_id"))
-    @Column(name = "tag", length = 30)
+    // Not null, so that the table gets a primary key. Aiven's MySQL refuses tables without one.
+    @Column(name = "tag", length = 30, nullable = false)
     @BatchSize(size = 100)
     @EqualsAndHashCode.Exclude
     private Set<String> tags = new LinkedHashSet<>();

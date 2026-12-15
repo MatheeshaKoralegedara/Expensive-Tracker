@@ -24,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.text.Normalizer;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.HashMap;
@@ -182,7 +183,11 @@ public class ExpenseService {
                         + " tags. Nothing was changed.");
             }
         }
-        expenses.forEach(e -> e.getTags().addAll(tag));
+        expenses.forEach(e -> {
+            if (e.getTags().stream().noneMatch(t -> withoutAccents(t).equals(withoutAccents(tag.iterator().next())))) {
+                e.getTags().addAll(tag);
+            }
+        });
     }
 
     public List<Expense> getExpensesByCategory(String category, Long userId) {
@@ -243,13 +248,19 @@ public class ExpenseService {
         expense.getTags().addAll(tags);
     }
 
+    /** MySQL treats "café" and "cafe" as equal, so one expense cannot have both. */
+    private static String withoutAccents(String tag) {
+        return Normalizer.normalize(tag, Normalizer.Form.NFD).replaceAll("\\p{InCombiningDiacriticalMarks}", "");
+    }
+
     /** "#Family " and "family" are the same tag: trimmed, lower case, without the leading #. */
     private static Set<String> cleanTags(Collection<String> tags) {
         Set<String> clean = new LinkedHashSet<>();
+        Set<String> seen = new HashSet<>();
         if (tags != null) {
             for (String tag : tags) {
                 String value = tag.trim().replaceFirst("^#+", "").trim().toLowerCase(Locale.ROOT);
-                if (!value.isEmpty()) {
+                if (!value.isEmpty() && seen.add(withoutAccents(value))) {
                     clean.add(value);
                 }
             }
