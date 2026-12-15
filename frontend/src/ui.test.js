@@ -2,7 +2,7 @@ import React from "react";
 import { TextDecoder } from "util";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import api from "./api";
 import { ToastProvider } from "./components/Toast";
 import ExpenseForm from "./components/ExpenseForm";
@@ -15,6 +15,7 @@ import RecurringPage from "./pages/RecurringPage";
 import AppShell from "./components/AppShell";
 import Login from "./components/Login";
 import Register from "./components/Register";
+import VerifyCode from "./components/VerifyCode";
 import VerifyEmail from "./components/VerifyEmail";
 import { budgetWarnings } from "./lib/budgets";
 import { buildRows, guessSettings, parseAmount, parseCsv, parseDate } from "./lib/csv";
@@ -603,38 +604,66 @@ function fillRegistration() {
   userEvent.click(screen.getByRole("button", { name: "Create account" }));
 }
 
-test("registration says so when the email could not be sent, and can send it again", async () => {
+function renderAuth(route) {
+  return renderWithApp(
+    <Routes>
+      <Route path="/" element={<Login />} />
+      <Route path="/register" element={<Register />} />
+      <Route path="/verify" element={<VerifyCode />} />
+    </Routes>, route);
+}
+
+test("after sign-up the user types the code on its own page", async () => {
+  api.post.mockResolvedValueOnce({ data: { email: "new@example.com", verificationEmailSent: true } });
+  renderAuth("/register");
+  fillRegistration();
+  expect(await screen.findByRole("heading", { name: "Check your email" })).toBeTruthy();
+  expect(screen.getByText("new@example.com")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Resend code in \d+s/ }).disabled).toBe(true);
+
+  const code = screen.getByLabelText("6-digit code");
+  api.post.mockRejectedValueOnce({ response: { data: { message: "That code isn't right." } } });
+  fireEvent.change(code, { target: { value: "000000" } });
+  expect(await screen.findByText("That code isn't right.")).toBeTruthy();
+  expect(code.value).toBe("");
+
+  api.post.mockResolvedValueOnce({ data: {} });
+  fireEvent.change(code, { target: { value: " 123 456 " } }); // pasted with spaces
+  expect(await screen.findByRole("heading", { name: "Email verified" })).toBeTruthy();
+  expect(api.post).toHaveBeenLastCalledWith("/auth/verify-code", { email: "new@example.com", code: "123456" });
+});
+
+test("when the email could not be sent, the code page says so and can send it again", async () => {
   api.post.mockResolvedValueOnce({ data: { email: "new@example.com", verificationEmailSent: false } });
-  renderWithApp(<Register />);
+  renderAuth("/register");
   fillRegistration();
   expect(await screen.findByRole("heading", { name: "Account created, email not sent" })).toBeTruthy();
 
-  api.post.mockResolvedValueOnce({ data: { message: "ok" } });
-  userEvent.click(screen.getByRole("button", { name: "Resend verification email" }));
-  expect(await screen.findByText(/We sent a new link to new@example.com/)).toBeTruthy();
-  expect(api.post).toHaveBeenLastCalledWith("/auth/resend-verification", { email: "new@example.com" });
+  api.post.mockResolvedValueOnce({ data: {} });
+  userEvent.click(screen.getByRole("button", { name: "Resend code" }));
+  expect(await screen.findByText(/We sent a new code/)).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Check your email" })).toBeTruthy();
+  expect((await screen.findByRole("button", { name: /Resend code in/ })).disabled).toBe(true);
 });
 
-test("registration asks the user to check their email when it was sent", async () => {
-  api.post.mockResolvedValueOnce({ data: { email: "new@example.com", verificationEmailSent: true } });
-  renderWithApp(<Register />);
-  fillRegistration();
-  expect(await screen.findByRole("heading", { name: "Check your email" })).toBeTruthy();
-});
-
-test("signing in offers a resend only when the account is not verified", async () => {
-  renderWithApp(<Login />);
+test("signing in goes to the code page only when the account is not verified", async () => {
+  renderAuth("/");
   userEvent.type(screen.getByLabelText("Username"), "newbie");
   userEvent.type(screen.getByLabelText("Password"), "x");
 
   api.post.mockRejectedValueOnce({ response: { data: { message: "Invalid username or password" } } });
   userEvent.click(screen.getByRole("button", { name: "Sign in" }));
   await screen.findByText("Invalid username or password");
-  expect(screen.queryByRole("button", { name: "Resend verification email" })).toBeNull();
 
-  api.post.mockRejectedValueOnce({ response: { data: { message: "Please verify your email before logging in.", unverifiedEmail: "new@example.com" } } });
+  api.post.mockRejectedValueOnce({ response: { data: { message: "Please verify", unverifiedEmail: "new@example.com" } } });
   userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-  expect(await screen.findByRole("button", { name: "Resend verification email" })).toBeTruthy();
+  expect(await screen.findByLabelText("6-digit code")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Resend code" }).disabled).toBe(false);
+});
+
+test("the code page without an email goes to sign in", () => {
+  renderAuth("/verify");
+  expect(screen.getByRole("heading", { name: "Sign in" })).toBeTruthy();
 });
 
 test("an expired link lets the user ask for a new one", async () => {

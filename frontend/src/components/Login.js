@@ -2,7 +2,6 @@ import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api from "../api";
 import AuthLayout from "./AuthLayout";
-import ResendVerification from "./ResendVerification";
 import { errorMessage } from "../lib/format";
 
 function Login() {
@@ -10,7 +9,6 @@ function Login() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [unverifiedEmail, setUnverifiedEmail] = useState("");
   const navigate = useNavigate();
 
   const handleLogin = (event) => {
@@ -23,7 +21,6 @@ function Login() {
 
     setLoading(true);
     setError("");
-    setUnverifiedEmail("");
 
     api.post("/auth/login", { username: username.trim(), password })
       .then((res) => {
@@ -37,16 +34,14 @@ function Login() {
         navigate("/welcome");
       })
       .catch((err) => {
-        setError(errorMessage(err, "Invalid username or password."));
-        setUnverifiedEmail(err.response?.data?.unverifiedEmail || "");
+        const email = err.response?.data?.unverifiedEmail;
+        if (email) navigate("/verify", { state: { email } });
+        else setError(errorMessage(err, "Invalid username or password."));
       })
       .finally(() => setLoading(false));
   };
 
-  const clearError = () => {
-    setError("");
-    setUnverifiedEmail("");
-  };
+  const clearError = () => error && setError("");
 
   return (
     <AuthLayout tagline="Track every rupee, own your future">
@@ -85,12 +80,6 @@ function Login() {
             {loading ? "Signing in…" : "Sign in"}
           </button>
         </form>
-
-        {unverifiedEmail && (
-          <div style={{ marginTop: 12 }}>
-            <ResendVerification email={unverifiedEmail} />
-          </div>
-        )}
 
         <p className="auth-foot">
           New here? <Link to="/register" className="link-btn">Create an account</Link>

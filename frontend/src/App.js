@@ -3,6 +3,7 @@ import { Route, Routes } from "react-router-dom";
 
 import Login from "./components/Login";
 import Register from "./components/Register";
+import VerifyCode from "./components/VerifyCode";
 import VerifyEmail from "./components/VerifyEmail";
 import Welcome from "./components/Welcome";
 import Goodbye from "./components/Goodbye";
@@ -32,6 +33,7 @@ function App() {
       <Routes>
         <Route path="/" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/verify" element={<VerifyCode />} />
         <Route path="/verify-email" element={<VerifyEmail />} />
         <Route path="/welcome" element={<Welcome />} />
         <Route path="/goodbye" element={<Goodbye />} />

@@ -25,15 +25,34 @@ public interface UserRepository extends JpaRepository<User, Long> {
      */
     @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("update User u set u.verificationSentAt = :now, u.emailVerificationToken = :token "
+    @Query("update User u set u.verificationSentAt = :now, u.emailVerificationToken = :token, "
+        + "u.verificationCodeHash = :codeHash, u.verificationCodeAttempts = 0 "
         + "where u.id = :id and u.isEmailVerified = false "
         + "and (u.verificationSentAt is null or u.verificationSentAt < :cutoff)")
-    int claimVerificationEmail(@Param("id") Long id, @Param("token") String token,
+    int claimVerificationEmail(@Param("id") Long id, @Param("token") String token, @Param("codeHash") String codeHash,
                                @Param("now") LocalDateTime now, @Param("cutoff") LocalDateTime cutoff);
 
     @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update User u set u.verificationSentAt = :sentAt where u.id = :id")
     void setVerificationSentAt(@Param("id") Long id, @Param("sentAt") LocalDateTime sentAt);
+
+    /** Puts the earlier code back after a new email could not be sent. */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update User u set u.verificationSentAt = :sentAt, u.verificationCodeHash = :codeHash, "
+        + "u.verificationCodeAttempts = :attempts where u.id = :id and u.isEmailVerified = false")
+    void restoreVerificationCode(@Param("id") Long id, @Param("sentAt") LocalDateTime sentAt,
+                                 @Param("codeHash") String codeHash, @Param("attempts") Integer attempts);
+
+    /**
+     * Uses up one try before the code is compared, in one statement, so simultaneous guesses
+     * can't get past the limit. Returns 0 when no try is left.
+     */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update User u set u.verificationCodeAttempts = coalesce(u.verificationCodeAttempts, 0) + 1 "
+        + "where u.id = :id and coalesce(u.verificationCodeAttempts, 0) < :limit")
+    int useCodeAttempt(@Param("id") Long id, @Param("limit") int limit);
 
 }
