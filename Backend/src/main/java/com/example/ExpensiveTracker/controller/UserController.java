@@ -2,9 +2,9 @@ package com.example.ExpensiveTracker.controller;
 
 import com.example.ExpensiveTracker.model.User;
 import com.example.ExpensiveTracker.service.UserService;
-import com.example.ExpensiveTracker.util.AuthTokenUtil;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -20,17 +20,17 @@ public class UserController {
 
     @GetMapping("/me")
     public ResponseEntity<Map<String, Object>> getCurrentUser(
-            @RequestHeader(value = "Authorization", required = false) String authHeader) {
-        User user = userService.getUserById(AuthTokenUtil.getUserIdFromHeader(authHeader));
+            @AuthenticationPrincipal Long userId) {
+        User user = userService.getUserById(userId);
         return ResponseEntity.ok(toProfileResponse(user));
     }
 
     @PutMapping("/me/budget")
     public ResponseEntity<Map<String, Object>> updateWeeklyBudget(
             @RequestBody Map<String, BigDecimal> request,
-            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+            @AuthenticationPrincipal Long userId) {
         BigDecimal weeklyBudget = request.get("weeklyBudget");
-        User user = userService.updateWeeklyBudget(AuthTokenUtil.getUserIdFromHeader(authHeader), weeklyBudget);
+        User user = userService.updateWeeklyBudget(userId, weeklyBudget);
         return ResponseEntity.ok(toProfileResponse(user));
     }
 
