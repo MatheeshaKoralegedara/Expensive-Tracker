@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import Icon from "./Icon";
 import BudgetMeter from "./BudgetMeter";
 import DailyChart from "./DailyChart";
+import GoalsCard from "./GoalsCard";
 import Insights from "./Insights";
 import UpcomingBills from "./UpcomingBills";
 import { budgetTone, fetchSummary, leftOrOver, usedPercent } from "../lib/budgets";
@@ -259,6 +260,8 @@ function Dashboard() {
                 : <p className="empty-state"><strong>No categories yet</strong>Spending by category shows up here.</p>}
             </section>
           </div>
+
+          {isCurrent && <GoalsCard />}
 
           <section className="card" aria-labelledby="recent-title">
             <div className="card-head">

@@ -1,4 +1,5 @@
 import React from "react";
+import { TextDecoder } from "util";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -8,15 +9,22 @@ import ExpenseForm from "./components/ExpenseForm";
 import ExpensesPage from "./pages/ExpensesPage";
 import Dashboard from "./components/Dashboard";
 import BudgetsPage from "./pages/BudgetsPage";
+import GoalsPage from "./pages/GoalsPage";
+import ImportPage from "./pages/ImportPage";
 import RecurringPage from "./pages/RecurringPage";
 import AppShell from "./components/AppShell";
 import { budgetWarnings } from "./lib/budgets";
+import { buildRows, guessSettings, parseAmount, parseCsv, parseDate } from "./lib/csv";
+import { goalProgress } from "./lib/goals";
 import { formatCurrency, formatDay, monthOf, monthRange, shiftMonth, todayIso, yesterdayIso } from "./lib/format";
 
 jest.mock("./api", () => ({
   __esModule: true,
   default: { get: jest.fn(), post: jest.fn(), put: jest.fn(), delete: jest.fn() },
 }));
+
+// Browsers have this; the test environment does not.
+global.TextDecoder = TextDecoder;
 
 // Chart.js needs a real canvas; the chart itself is not under test here.
 jest.mock("react-chartjs-2", () => ({ Bar: () => null }));
@@ -59,7 +67,7 @@ function pageOf(items, extra = {}) {
 
 /** Answers each GET by URL; `responses` overrides the defaults. */
 function mockGet(responses = {}) {
-  const all = { "/expenses/suggestions": SUGGESTIONS, "/expenses/search": pageOf(EXPENSES), "/recurring": { items: [], upcoming: [], monthlyCost: 0, dueThisMonth: 0 }, "/insights": [], ...responses };
+  const all = { "/expenses/suggestions": SUGGESTIONS, "/expenses/search": pageOf(EXPENSES), "/recurring": { items: [], upcoming: [], monthlyCost: 0, dueThisMonth: 0 }, "/insights": [], "/goals": [], ...responses };
   api.get.mockImplementation((url) => Promise.resolve({ data: all[url] }));
 }
 
@@ -175,6 +183,20 @@ describe("ExpensesPage", () => {
 
     userEvent.click(screen.getByRole("button", { name: /^Amount/ }));
     await waitFor(() => expect(searches().pop()).toMatchObject({ q: "cof", sort: "amount", dir: "desc" }));
+  });
+
+  test("exports everything that matches the filters", async () => {
+    URL.createObjectURL = jest.fn(() => "blob:x");
+    URL.revokeObjectURL = jest.fn();
+    const click = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    mockGet({ "/expenses/export": "csv", "/expenses/search": pageOf(EXPENSES, { totalItems: 45 }) });
+    renderWithApp(<ExpensesPage />, "/expenses?category=Food");
+    await screen.findAllByText("Coffee");
+    userEvent.click(screen.getByRole("button", { name: "Export" }));
+    expect(await screen.findByText("45 expenses exported")).toBeTruthy();
+    expect(api.get).toHaveBeenCalledWith("/expenses/export", { params: { category: "Food", sort: "date", dir: "desc" }, responseType: "blob" });
+    expect(click).toHaveBeenCalled();
+    click.mockRestore();
   });
 
   test("starts with the filters in the address", async () => {
@@ -435,6 +457,128 @@ describe("Recurring", () => {
     first.unmount();
     renderWithApp(<AppShell><p>content</p></AppShell>);
     expect(api.post).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("CSV files", () => {
+  const read = (text, saved = [], suggestions = []) => {
+    const rows = parseCsv(text);
+    const settings = guessSettings(rows);
+    return { settings, rows: buildRows(rows.slice(settings.heading + 1), settings, suggestions, saved) };
+  };
+
+  test("handles quotes, line breaks in cells, and other separators", () => {
+    expect(parseCsv('\uFEFFa,"b, ""c""\nd"\r\n\r\n1,2')).toEqual([["a", 'b, "c"\nd'], ["1", "2"]]);
+    expect(parseCsv("a;b;c\n1,5;2;3")).toEqual([["a", "b", "c"], ["1,5", "2", "3"]]);
+  });
+
+  test("reads dates and refuses impossible ones", () => {
+    expect(parseDate("05/12/2026", "DMY")).toBe("2026-12-05");
+    expect(parseDate("05/12/2026", "MDY")).toBe("2026-05-12");
+    expect(parseDate("2026-12-05T10:15", "YMD")).toBe("2026-12-05");
+    expect(parseDate("5-Dec-26", "MDY")).toBe("2026-12-05");
+    expect(parseDate("Dec 5, 2026", "DMY")).toBe("2026-12-05");
+    expect(parseDate("31/02/2026", "DMY")).toBeNull();
+    expect(parseDate("soon", "DMY")).toBeNull();
+  });
+
+  test("reads amounts", () => {
+    expect(parseAmount("Rs. 1,250.50")).toMatchObject({ value: 1250.5, negative: false });
+    expect(parseAmount("(500.00)")).toMatchObject({ value: 500, negative: true });
+    expect(parseAmount("1.250,50")).toMatchObject({ value: 1250.5 });
+    expect(parseAmount("12,500")).toMatchObject({ value: 12500 });
+    expect(parseAmount("75.00 CR")).toMatchObject({ value: 75, mark: "CR" });
+    expect(parseAmount("n/a")).toBeNull();
+  });
+
+  test("understands a bank statement with account details on top", () => {
+    const { settings, rows } = read(
+      "Account,123456\nName,A User\nTxn Date,Value Date,Description,Debit,Credit,Balance\n" +
+      "13/12/2026,13/12/2026,KEELLS SUPER,\"4,250.00\",,900.00\n14/12/2026,14/12/2026,SALARY,,\"90,000.00\",5.00\n15/12/2026,15/12/2026,ATM,abc,,1.00"
+    );
+    expect(settings).toMatchObject({ heading: 2, dateFormat: "DMY", negative: false });
+    expect(settings.columns).toMatchObject({ date: 0, title: 2, amount: 3, category: "" });
+    expect(rows.map((r) => [r.status, r.message])).toEqual([["ok", ""], ["skipped", "No amount"], ["problem", '"abc" is not an amount']]);
+    expect(rows[0]).toMatchObject({ date: "2026-12-13", title: "KEELLS SUPER", amount: 4250, category: "Other" });
+  });
+
+  test("finds money in, usual categories and duplicates", () => {
+    const { settings, rows } = read(
+      "Date,Description,Amount\n2026-12-01,coffee,-300\n2026-12-01,coffee,-300\n2026-12-02,Refund,300\n2026-12-03,Bus,-50",
+      [{ date: "2026-12-01", amount: 300 }], [{ title: "Coffee", category: "Food" }]
+    );
+    expect(settings.negative).toBe(true);
+    // One saved coffee explains one of the two.
+    expect(rows.map((r) => r.status)).toEqual(["duplicate", "ok", "skipped", "ok"]);
+    expect(rows[0].category).toBe("Food");
+  });
+
+  test("reads back our own export", () => {
+    const { rows } = read('Date,Title,Category,Amount,Paid with,Note,Tags\r\n2026-12-01,\'=sum,Bills,10.50,Card,"a\nb","home, work"\r\n');
+    expect(rows[0]).toMatchObject({ status: "ok", title: "=sum", category: "Bills", amount: 10.5, paymentMethod: "Card", note: "a\nb", tags: ["home", "work"] });
+  });
+});
+
+describe("Import page", () => {
+  test("previews the file and imports the ticked rows", async () => {
+    api.post.mockResolvedValue({ data: { imported: 2 } });
+    mockGet({ "/expenses/filter": [{ date: "2026-12-03", amount: 99 }] });
+    const { container } = renderWithApp(<ImportPage />);
+    const text = "Date,Title,Amount\n2026-12-01,Tea,50\n2026-12-02,Tea,60\n2026-12-03,Cake,99\n2026-12-04,Broken,x";
+    const file = { name: "bank.csv", size: 100, arrayBuffer: () => Promise.resolve(new Uint8Array([...text].map((c) => c.charCodeAt(0))).buffer) };
+    fireEvent.change(container.querySelector("input[type=file]"), { target: { files: [file] } });
+
+    expect(await screen.findByText("2 ready · 1 possible duplicate, not ticked · 1 row with a problem")).toBeTruthy();
+    expect(screen.getByLabelText("Import Cake").checked).toBe(false);
+    expect(screen.getByLabelText("Import Broken").disabled).toBe(true);
+    userEvent.selectOptions(screen.getAllByLabelText("Category of Tea")[0], "Food");
+    userEvent.click(screen.getByRole("button", { name: "Import 2 expenses" }));
+    const row = { title: "Tea", category: "Food", paymentMethod: null, note: null, tags: [] };
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/expenses/import", {
+      expenses: [{ ...row, amount: 50, date: "2026-12-01" }, { ...row, amount: 60, date: "2026-12-02" }],
+    }));
+    expect(await screen.findByText("2 expenses imported")).toBeTruthy();
+  });
+
+  test("explains a file it can't use", async () => {
+    const { container } = renderWithApp(<ImportPage />);
+    const file = { name: "x.csv", size: 5, arrayBuffer: () => Promise.resolve(new Uint8Array([104, 105]).buffer) };
+    fireEvent.change(container.querySelector("input[type=file]"), { target: { files: [file] } });
+    expect(await screen.findByText(/doesn't look like a CSV file/)).toBeTruthy();
+  });
+});
+
+describe("Goals", () => {
+  const goal = { id: 4, name: "Laptop", target: 120000, saved: 30000, targetDate: null, createdOn: "2026-01-01" };
+
+  test("gives advice for the target date", () => {
+    expect(goalProgress(goal)).toMatchObject({ percent: 25, text: "Rs. 90,000.00 to go" });
+    expect(goalProgress({ ...goal, saved: 120000 })).toMatchObject({ percent: 100, reached: true, text: "Goal reached" });
+    const dated = { ...goal, targetDate: "2027-01-01" };
+    expect(goalProgress(dated, "2026-04-01")).toMatchObject({ tone: "" }); // a quarter saved in a quarter of the time
+    const late = goalProgress(dated, "2026-10-01");
+    expect(late.tone).toBe("warn");
+    expect(late.text).toMatch(/^Behind: save Rs\. 29,7\d\d\.00 a month/);
+    expect(goalProgress(dated, "2027-02-01").text).toBe("The date has passed with Rs. 90,000.00 to go");
+  });
+
+  test("adds money, and takes out no more than there is", async () => {
+    api.post.mockResolvedValue({ data: "" });
+    mockGet({ "/goals": [goal] });
+    renderWithApp(<GoalsPage />);
+
+    userEvent.click(await screen.findByRole("button", { name: "Take money out of Laptop" }));
+    userEvent.type(screen.getByLabelText("Amount (Rs.)"), "30001");
+    userEvent.click(screen.getByRole("button", { name: "Take out" }));
+    expect(screen.getByText("You have saved Rs. 30,000.00")).toBeTruthy();
+    expect(api.post).not.toHaveBeenCalled();
+    userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    userEvent.click(screen.getByRole("button", { name: "Add money to Laptop" }));
+    userEvent.type(screen.getByLabelText("Amount (Rs.)"), "500.50");
+    userEvent.click(screen.getByRole("button", { name: "Add money" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/goals/4/entries", { amount: 500.5, date: todayIso() }));
+    expect(await screen.findByText("Rs. 500.50 added to Laptop")).toBeTruthy();
   });
 });
 

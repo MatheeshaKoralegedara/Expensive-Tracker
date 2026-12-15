@@ -9,7 +9,7 @@ import { useQuickAdd } from "../components/QuickAdd";
 import { useToast } from "../components/Toast";
 import { CATEGORY_NAMES } from "../lib/categories";
 import { PAYMENT_METHODS } from "../lib/payments";
-import { errorMessage, formatCurrency } from "../lib/format";
+import { errorMessage, formatCurrency, todayIso } from "../lib/format";
 import { useDialog } from "../lib/useDialog";
 
 const PAGE_SIZE = 20;
@@ -32,9 +32,21 @@ function startFrom(search) {
   return { filters, sort: { field: "date", dir: "desc" }, page: 0 };
 }
 
-function toParams({ filters, sort, page }) {
+function toFilterParams({ filters, sort }) {
   const set = Object.fromEntries(Object.entries(filters).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
-  return { ...set, sort: sort.field, dir: sort.dir, page, size: PAGE_SIZE };
+  return { ...set, sort: sort.field, dir: sort.dir };
+}
+
+function toParams(query) {
+  return { ...toFilterParams(query), page: query.page, size: PAGE_SIZE };
+}
+
+function download(blob, name) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 function plural(count) {
@@ -92,6 +104,7 @@ function Expenses({ search }) {
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const delay = useRef(0);
   const toast = useToast();
   const quickAdd = useQuickAdd();
@@ -159,6 +172,17 @@ function Expenses({ search }) {
       .finally(() => setBusy(false));
   };
 
+  const exportCsv = () => {
+    setExporting(true);
+    api.get("/expenses/export", { params: toFilterParams(query), responseType: "blob" })
+      .then((res) => {
+        download(res.data, `spendwise-expenses-${todayIso()}.csv`);
+        toast.success(`${plural(result.totalItems)} exported`);
+      })
+      .catch(() => toast.error("Couldn't export your expenses. Please try again."))
+      .finally(() => setExporting(false));
+  };
+
   const firstShown = result ? result.page * result.size + 1 : 0;
   const sortKey = `${sort.field}-${sort.dir}`;
 
@@ -169,8 +193,13 @@ function Expenses({ search }) {
           <h1>Expenses</h1>
           <p className="page-sub">Search, filter and edit everything you've tracked.</p>
         </div>
-        <Link to="/recurring" className="btn-secondary only-mobile"><Icon name="repeat" />Recurring</Link>
-        <button className="btn-primary hide-mobile" onClick={quickAdd.open}><Icon name="plus" strokeWidth={2.5} />Add expense</button>
+        <div className="page-actions">
+          <Link to="/recurring" className="btn-secondary only-mobile"><Icon name="repeat" />Recurring</Link>
+          <Link to="/import" className="btn-secondary"><Icon name="upload" />Import</Link>
+          <button className="btn-secondary" onClick={exportCsv} disabled={exporting || !result?.totalItems}
+            title="Download everything that matches the filters"><Icon name="download" />{exporting ? "Exporting…" : "Export"}</button>
+          <button className="btn-primary hide-mobile" onClick={quickAdd.open}><Icon name="plus" strokeWidth={2.5} />Add expense</button>
+        </div>
       </div>
 
       <section className="card" aria-label="Filters" style={{ padding: 16 }}>

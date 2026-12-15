@@ -46,9 +46,13 @@ export function formatDay(iso) {
   return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
 }
 
+export function daysBetween(from, to) {
+  return Math.round((parseIso(to) - parseIso(from)) / 86400000);
+}
+
 /** Whole days from today: 0 today, 1 tomorrow, -1 yesterday. */
 export function daysUntil(iso) {
-  return Math.round((parseIso(iso) - parseIso(todayIso())) / 86400000);
+  return daysBetween(todayIso(), iso);
 }
 
 /** Whether typed text is an amount above zero with at most 2 decimals. */

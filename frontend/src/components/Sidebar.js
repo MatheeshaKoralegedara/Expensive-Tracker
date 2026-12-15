@@ -9,6 +9,7 @@ export const NAV_ITEMS = [
   { path: "/expenses", icon: "list", label: "Expenses" },
   { path: "/budgets", icon: "wallet", label: "Budgets" },
   { path: "/recurring", icon: "repeat", label: "Recurring" },
+  { path: "/goals", icon: "target", label: "Goals" },
   { path: "/settings", icon: "settings", label: "Settings" },
 ];
 
