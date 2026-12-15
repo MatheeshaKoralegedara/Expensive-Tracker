@@ -1,8 +1,9 @@
 import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import api from "../api";
 import AuthLayout from "./AuthLayout";
 import Icon from "./Icon";
+import ResendVerification from "./ResendVerification";
 import { errorMessage } from "../lib/format";
 
 const SPECIAL = /[@$!%*?&]/;
@@ -59,8 +60,7 @@ function Register() {
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
   const [generalError, setGeneralError] = useState("");
-  const [successMessage, setSuccessMessage] = useState("");
-  const navigate = useNavigate();
+  const [created, setCreated] = useState(null); // the new account, once it exists
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -86,11 +86,9 @@ function Register() {
 
     setLoading(true);
     setGeneralError("");
-    setSuccessMessage("");
     try {
       const response = await api.post("/auth/register", form);
-      setSuccessMessage(response.data.message || "Account created. Check your email to verify it.");
-      setTimeout(() => navigate("/"), 3000);
+      setCreated(response.data);
     } catch (error) {
       if (error.response?.data?.errors) setErrors(error.response.data.errors);
       setGeneralError(errorMessage(error, "Registration failed. Please try again."));
@@ -103,6 +101,27 @@ function Register() {
   const passed = checks.filter((c) => c.ok).length;
   const strength = passed <= 2 ? { label: "Weak", tone: "bad" } : passed <= 4 ? { label: "Fair", tone: "warn" } : { label: "Strong", tone: "" };
 
+  if (created) {
+    const sent = created.verificationEmailSent !== false;
+    return (
+      <AuthLayout>
+        <div className="auth-card" style={{ textAlign: "center" }}>
+          <div role="status">
+            <div className={`status-icon ${sent ? "good" : "bad"}`}><Icon name={sent ? "check" : "close"} size={30} strokeWidth={2.5} /></div>
+            <h1>{sent ? "Check your email" : "Account created, email not sent"}</h1>
+            <p className="lead" style={{ overflowWrap: "anywhere" }}>
+              {sent
+                ? <>We sent a link to <strong>{created.email}</strong>. Open it within 24 hours to finish. If you don't see it, look in your spam folder.</>
+                : <>Your account is ready, but we couldn't send the verification email to <strong>{created.email}</strong>. Try sending it again.</>}
+            </p>
+          </div>
+          <ResendVerification email={created.email} className={sent ? "btn-secondary" : "btn-primary"} />
+          <p className="auth-foot">Already verified? <Link to="/" className="link-btn">Sign in</Link></p>
+        </div>
+      </AuthLayout>
+    );
+  }
+
   return (
     <AuthLayout tagline="Create your account and start tracking" wide>
       <div className="auth-card">
@@ -110,7 +129,6 @@ function Register() {
         <p className="lead">It takes less than a minute.</p>
 
         {generalError && <div className="alert alert-error" role="alert" style={{ marginBottom: 16 }}>{generalError}</div>}
-        {successMessage && <div className="alert alert-success" role="status" style={{ marginBottom: 16 }}>{successMessage}</div>}
 
         <form onSubmit={handleRegister} className="form-stack" noValidate>
           <div className="form-row">
@@ -171,7 +189,7 @@ function Register() {
             {errors.agreeToTerms && <span id="terms-error" className="field-error">{errors.agreeToTerms}</span>}
           </div>
 
-          <button className="btn-primary btn-block" type="submit" disabled={loading || Boolean(successMessage)}>
+          <button className="btn-primary btn-block" type="submit" disabled={loading}>
             {loading ? "Creating account…" : "Create account"}
           </button>
         </form>

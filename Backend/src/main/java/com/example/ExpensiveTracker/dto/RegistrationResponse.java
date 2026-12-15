@@ -15,5 +15,6 @@ public class RegistrationResponse {
     private String lastName;
     private LocalDateTime createdAt;
     private Boolean isEmailVerified;
+    private Boolean verificationEmailSent;
     private String message;
 }

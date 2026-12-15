@@ -5,6 +5,7 @@ import com.example.ExpensiveTracker.service.UserService;
 import com.example.ExpensiveTracker.security.JwtService;
 import com.example.ExpensiveTracker.dto.RegistrationRequest;
 import com.example.ExpensiveTracker.dto.RegistrationResponse;
+import com.example.ExpensiveTracker.dto.ResendVerificationRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -63,6 +64,15 @@ public class AuthController {
         response.put("message", "Email verified successfully!");
         
         return ResponseEntity.ok(response);
+    }
+
+    /**
+     * Send the verification email again
+     */
+    @PostMapping("/resend-verification")
+    public Map<String, String> resendVerification(@Valid @RequestBody ResendVerificationRequest request) {
+        userService.resendVerificationEmail(request.email());
+        return Map.of("message", "If that address has an account waiting to be verified, a new email is on its way.");
     }
 
 }

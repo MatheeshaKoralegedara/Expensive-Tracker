@@ -13,6 +13,9 @@ import GoalsPage from "./pages/GoalsPage";
 import ImportPage from "./pages/ImportPage";
 import RecurringPage from "./pages/RecurringPage";
 import AppShell from "./components/AppShell";
+import Login from "./components/Login";
+import Register from "./components/Register";
+import VerifyEmail from "./components/VerifyEmail";
 import { budgetWarnings } from "./lib/budgets";
 import { buildRows, guessSettings, parseAmount, parseCsv, parseDate } from "./lib/csv";
 import { goalProgress } from "./lib/goals";
@@ -589,4 +592,61 @@ describe("AppShell", () => {
     expect(within(sidebar).getByRole("link", { name: "Expenses" }).className).toContain("active");
     expect(screen.getAllByRole("button", { name: "Add expense" }).length).toBeGreaterThan(0);
   });
+});
+
+// ---- email verification ----------------------------------------------
+
+function fillRegistration() {
+  const values = { "First name": "New", "Last name": "Person", Username: "newbie", Email: "new@example.com", Password: "Secret@123", "Confirm password": "Secret@123" };
+  Object.entries(values).forEach(([label, value]) => fireEvent.change(screen.getByLabelText(label), { target: { value } }));
+  userEvent.click(screen.getByRole("checkbox"));
+  userEvent.click(screen.getByRole("button", { name: "Create account" }));
+}
+
+test("registration says so when the email could not be sent, and can send it again", async () => {
+  api.post.mockResolvedValueOnce({ data: { email: "new@example.com", verificationEmailSent: false } });
+  renderWithApp(<Register />);
+  fillRegistration();
+  expect(await screen.findByRole("heading", { name: "Account created, email not sent" })).toBeTruthy();
+
+  api.post.mockResolvedValueOnce({ data: { message: "ok" } });
+  userEvent.click(screen.getByRole("button", { name: "Resend verification email" }));
+  expect(await screen.findByText(/We sent a new link to new@example.com/)).toBeTruthy();
+  expect(api.post).toHaveBeenLastCalledWith("/auth/resend-verification", { email: "new@example.com" });
+});
+
+test("registration asks the user to check their email when it was sent", async () => {
+  api.post.mockResolvedValueOnce({ data: { email: "new@example.com", verificationEmailSent: true } });
+  renderWithApp(<Register />);
+  fillRegistration();
+  expect(await screen.findByRole("heading", { name: "Check your email" })).toBeTruthy();
+});
+
+test("signing in offers a resend only when the account is not verified", async () => {
+  renderWithApp(<Login />);
+  userEvent.type(screen.getByLabelText("Username"), "newbie");
+  userEvent.type(screen.getByLabelText("Password"), "x");
+
+  api.post.mockRejectedValueOnce({ response: { data: { message: "Invalid username or password" } } });
+  userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await screen.findByText("Invalid username or password");
+  expect(screen.queryByRole("button", { name: "Resend verification email" })).toBeNull();
+
+  api.post.mockRejectedValueOnce({ response: { data: { message: "Please verify your email before logging in.", unverifiedEmail: "new@example.com" } } });
+  userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  expect(await screen.findByRole("button", { name: "Resend verification email" })).toBeTruthy();
+});
+
+test("an expired link lets the user ask for a new one", async () => {
+  api.post.mockRejectedValueOnce({ response: { data: { message: "This link has expired. Ask for a new one below." } } });
+  renderWithApp(<VerifyEmail />, "/verify-email?token=old");
+  expect(await screen.findByText(/This link has expired/)).toBeTruthy();
+
+  userEvent.click(screen.getByRole("button", { name: "Resend verification email" }));
+  expect(await screen.findByText("Enter the email you signed up with.")).toBeTruthy();
+
+  api.post.mockRejectedValueOnce({ response: { data: { message: "We couldn't send the email right now." } } });
+  userEvent.type(screen.getByLabelText("Email you signed up with"), "new@example.com");
+  userEvent.click(screen.getByRole("button", { name: "Resend verification email" }));
+  expect(await screen.findByText("We couldn't send the email right now.")).toBeTruthy();
 });

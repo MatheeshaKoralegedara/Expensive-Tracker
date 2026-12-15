@@ -6,15 +6,28 @@ import com.example.ExpensiveTracker.dto.RegistrationRequest;
 import com.example.ExpensiveTracker.dto.RegistrationResponse;
 import com.example.ExpensiveTracker.exception.RegistrationException;
 import com.example.ExpensiveTracker.exception.ResourceNotFoundException;
+import com.example.ExpensiveTracker.exception.BadRequestException;
+import com.example.ExpensiveTracker.exception.EmailDeliveryException;
+import com.example.ExpensiveTracker.exception.EmailNotVerifiedException;
+import com.example.ExpensiveTracker.exception.TooManyRequestsException;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.Locale;
 import java.util.UUID;
 import java.math.BigDecimal;
 import java.util.regex.Pattern;
 
 @Service
+@Slf4j
 public class UserService {
+
+    /** The verification email promises this. */
+    private static final Duration LINK_LIFETIME = Duration.ofHours(24);
+    private static final Duration RESEND_WAIT = Duration.ofMinutes(1);
 
     @Autowired
     private UserRepository userRepository;
@@ -81,17 +94,54 @@ public class UserService {
         user.setEmailVerificationToken(generateVerificationToken());
         user.setIsEmailVerified(false); // Will be set to true after email verification
 
+        user.setVerificationSentAt(LocalDateTime.now());
+
         User savedUser = userRepository.save(user);
 
-        // Send verification email
+        // The account stays even if the email fails: the user can ask for another one.
+        boolean sent = true;
         try {
             emailService.sendVerificationEmail(savedUser.getEmail(), savedUser.getFirstName(), savedUser.getEmailVerificationToken());
-        } catch (Exception e) {
-            // Log error but don't fail registration
-            System.err.println("Failed to send verification email: " + e.getMessage());
+        } catch (EmailDeliveryException e) {
+            sent = false;
+            userRepository.setVerificationSentAt(savedUser.getId(), null); // allow a retry at once
         }
 
-        return buildRegistrationResponse(savedUser, "Registration successful! Please check your email to verify your account.");
+        return buildRegistrationResponse(savedUser, sent, sent
+            ? "Registration successful! Please check your email to verify your account."
+            : "Your account is created, but we couldn't send the verification email. Please try sending it again.");
+    }
+
+    /**
+     * Send the verification email again. Says nothing when no account is waiting for one,
+     * so it can't be used to look up who has an account.
+     */
+    public void resendVerificationEmail(String email) {
+        User user = userRepository.findByEmail(email.trim().toLowerCase(Locale.ROOT)).orElse(null);
+        if (user == null || user.getIsEmailVerified()) {
+            return;
+        }
+
+        // Keep a link that still works, so an earlier email that arrives late is good too.
+        String token = user.getEmailVerificationToken() == null || isLinkExpired(user)
+            ? generateVerificationToken() : user.getEmailVerificationToken();
+        LocalDateTime previous = user.getVerificationSentAt();
+        LocalDateTime now = LocalDateTime.now();
+
+        if (userRepository.claimVerificationEmail(user.getId(), token, now, now.minus(RESEND_WAIT)) == 0) {
+            throw new TooManyRequestsException("We just sent you an email. Please wait a minute before asking for another.");
+        }
+        try {
+            emailService.sendVerificationEmail(user.getEmail(), user.getFirstName(), token);
+        } catch (EmailDeliveryException e) {
+            userRepository.setVerificationSentAt(user.getId(), previous);
+            throw e;
+        }
+    }
+
+    private boolean isLinkExpired(User user) {
+        LocalDateTime sentAt = user.getVerificationSentAt() != null ? user.getVerificationSentAt() : user.getCreatedAt();
+        return sentAt.plus(LINK_LIFETIME).isBefore(LocalDateTime.now());
     }
 
     /**
@@ -102,7 +152,7 @@ public class UserService {
         
         if (user != null && passwordEncoder.matches(password, user.getPassword())) {
             if (!user.getIsEmailVerified()) {
-                throw new RegistrationException("Please verify your email before logging in.");
+                throw new EmailNotVerifiedException(user.getEmail());
             }
             return user;
         }
@@ -118,7 +168,12 @@ public class UserService {
             throw new RegistrationException("Invalid verification token");
         }
         User user = userRepository.findByEmailVerificationToken(token)
-            .orElseThrow(() -> new RegistrationException("Invalid verification token"));
+            .orElseThrow(() -> new BadRequestException(
+                "This link isn't valid. It may have been used already, so try signing in."));
+
+        if (isLinkExpired(user)) {
+            throw new BadRequestException("This link has expired. Ask for a new one below.");
+        }
 
         user.setIsEmailVerified(true);
         user.setEmailVerificationToken(null);
@@ -129,7 +184,7 @@ public class UserService {
             emailService.sendWelcomeEmail(updatedUser.getEmail(), updatedUser.getFirstName(), updatedUser.getLastName());
         } catch (Exception e) {
             // Log error but don't fail verification
-            System.err.println("Failed to send welcome email: " + e.getMessage());
+            log.warn("Email verified, but the welcome email was not sent");
         }
     }
 
@@ -176,7 +231,7 @@ public class UserService {
     /**
      * Build registration response DTO
      */
-    private RegistrationResponse buildRegistrationResponse(User user, String message) {
+    private RegistrationResponse buildRegistrationResponse(User user, boolean emailSent, String message) {
         return RegistrationResponse.builder()
             .id(user.getId())
             .username(user.getUsername())
@@ -185,6 +240,7 @@ public class UserService {
             .lastName(user.getLastName())
             .createdAt(user.getCreatedAt())
             .isEmailVerified(user.getIsEmailVerified())
+            .verificationEmailSent(emailSent)
             .message(message)
             .build();
     }
