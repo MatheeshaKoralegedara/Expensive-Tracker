@@ -73,6 +73,24 @@ class TransactionsApiTests {
     }
 
     @Test
+    void everyTableHasAPrimaryKey() {
+        List<?> without = em.createNativeQuery("select t.table_name from information_schema.tables t "
+                + "where lower(t.table_schema) = 'public' and t.table_type = 'BASE TABLE' and not exists ("
+                + "select 1 from information_schema.table_constraints c where c.table_schema = t.table_schema "
+                + "and c.table_name = t.table_name and c.constraint_type = 'PRIMARY KEY')").getResultList();
+        assertThat(without).as("Aiven's MySQL refuses these tables").isEmpty();
+        assertThat(em.createNativeQuery("select table_name from information_schema.tables "
+                + "where lower(table_name) = 'expense_tag'").getResultList()).hasSize(1);
+    }
+
+    @Test
+    void keepsOneOfTwoTagsThatMySqlTreatsAsEqual() throws Exception {
+        add(alice, "Coffee", "10.00", "Food", "2026-12-01", null, null, List.of("caf\u00e9", "cafe", "\u0d9a\u0dd2", "\u0d9a"));
+        assertThat(texts(search(alice, "").get("items").get(0).get("tags")))
+                .containsExactlyInAnyOrder("caf\u00e9", "\u0d9a\u0dd2", "\u0d9a");
+    }
+
+    @Test
     void newFieldsAreOptionalAndValidated() throws Exception {
         add(alice, "Plain", "10.00", "Food", "2026-12-01", null, null, null);
         send(post("/api/expenses"), alice, body("Bad", "1.00", "Food", "2026-12-01", "Cheque", "x".repeat(501),
