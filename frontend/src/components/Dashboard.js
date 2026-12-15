@@ -3,8 +3,11 @@ import { Link, useSearchParams } from "react-router-dom";
 import Icon from "./Icon";
 import BudgetMeter from "./BudgetMeter";
 import DailyChart from "./DailyChart";
+import Insights from "./Insights";
+import UpcomingBills from "./UpcomingBills";
 import { budgetTone, fetchSummary, leftOrOver, usedPercent } from "../lib/budgets";
 import { categoryColor } from "../lib/categories";
+import { fetchRecurring } from "../lib/recurring";
 import {
   errorMessage, formatCurrency, formatDay, formatMonth, formatRange, greeting, monthOf, monthRange, shiftMonth, todayIso,
 } from "../lib/format";
@@ -70,7 +73,23 @@ function BudgetLine({ title, spent, limit, note }) {
   );
 }
 
-function BudgetCard({ data, isCurrent }) {
+/** Bills waiting or due soon; on phones this card is also the way to the Recurring page. */
+function BillsCard({ recurring, onChanged }) {
+  const none = recurring.items.length === 0;
+  return (
+    <section className="card" aria-labelledby="bills-title">
+      <div className="card-head" style={{ marginBottom: 6 }}>
+        <h2 id="bills-title" className="card-title">Upcoming bills</h2>
+        <Link to="/recurring" className="link-btn">{none ? "Set up" : "Manage"}</Link>
+      </div>
+      {recurring.upcoming.length > 0
+        ? <UpcomingBills bills={recurring.upcoming} onChanged={onChanged} />
+        : <p className="stat-helper">{none ? "Set up rent, bills and subscriptions once, and see here what's due." : "Nothing is due in the next 14 days."}</p>}
+    </section>
+  );
+}
+
+function BudgetCard({ data, isCurrent, billsDue }) {
   const limited = data.categories.filter((c) => c.limit);
   const close = limited
     .map((c) => ({ ...c, percent: usedPercent(c.spent, c.limit) }))
@@ -101,7 +120,8 @@ function BudgetCard({ data, isCurrent }) {
       <div className="budget-body">
         {(data.limit || data.week) && (
           <div className="budget-lines">
-            {data.limit && <BudgetLine title="Monthly budget" spent={data.total} limit={data.limit} />}
+            {data.limit && <BudgetLine title="Monthly budget" spent={data.total} limit={data.limit}
+              note={billsDue > 0 ? ` · ${leftOrOver(Number(data.total) + billsDue, data.limit)} after ${formatCurrency(billsDue)} of bills still due` : ""} />}
             {data.week && <BudgetLine title="Weekly budget" spent={data.week.spent} limit={data.week.limit} note=" in the last 7 days" />}
           </div>
         )}
@@ -142,8 +162,9 @@ function Dashboard() {
   const [params, setParams] = useSearchParams();
   const [state, setState] = useState({ loading: true, error: "" });
   const [data, setData] = useState(null);
+  const [recurring, setRecurring] = useState(null);
   const [reloads, setReloads] = useState(0);
-  const { open: openQuickAdd, savedCount } = useQuickAdd();
+  const { open: openQuickAdd, savedCount, refresh } = useQuickAdd();
 
   // The month is in the address, so Back returns to the month that was open.
   const current = monthOf(todayIso());
@@ -163,6 +184,13 @@ function Dashboard() {
       .catch((err) => { if (!stale) setState({ loading: false, error: errorMessage(err, "Couldn't load your dashboard.") }); });
     return () => { stale = true; };
   }, [month, reloads, savedCount]);
+
+  useEffect(() => {
+    let stale = false;
+    // The rest of the dashboard works without the bills, so a failure only hides their card.
+    fetchRecurring().then((overview) => { if (!stale) setRecurring(overview); }).catch(() => { if (!stale) setRecurring(null); });
+    return () => { stale = true; };
+  }, [reloads, savedCount]);
 
   const user = currentUser();
   const today = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
@@ -209,7 +237,12 @@ function Dashboard() {
               helper={top ? `${formatCurrency(top.spent)} · ${Math.round((top.spent / data.total) * 100)}% of spending` : "No spending yet"} />
           </div>
 
-          <BudgetCard data={data} isCurrent={isCurrent} />
+          <BudgetCard data={data} isCurrent={isCurrent} billsDue={isCurrent && recurring ? Number(recurring.dueThisMonth) : 0} />
+
+          <div className="grid grid-2 fill">
+            {isCurrent && recurring && <BillsCard recurring={recurring} onChanged={refresh} />}
+            <Insights month={data.month} isCurrent={isCurrent} reloadKey={savedCount} />
+          </div>
 
           <div className="grid grid-2">
             <section className="card" aria-labelledby="trend-title">

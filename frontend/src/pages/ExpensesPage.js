@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import api from "../api";
 import ExpenseList from "../components/ExpenseList";
 import ExpenseForm from "../components/ExpenseForm";
@@ -169,6 +169,7 @@ function Expenses({ search }) {
           <h1>Expenses</h1>
           <p className="page-sub">Search, filter and edit everything you've tracked.</p>
         </div>
+        <Link to="/recurring" className="btn-secondary only-mobile"><Icon name="repeat" />Recurring</Link>
         <button className="btn-primary hide-mobile" onClick={quickAdd.open}><Icon name="plus" strokeWidth={2.5} />Add expense</button>
       </div>
 
