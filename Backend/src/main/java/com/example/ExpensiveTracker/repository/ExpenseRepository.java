@@ -2,20 +2,24 @@ package com.example.ExpensiveTracker.repository;
 
 import com.example.ExpensiveTracker.model.Expense;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
-public interface ExpenseRepository extends JpaRepository<Expense, Long> {
+public interface ExpenseRepository extends JpaRepository<Expense, Long>, JpaSpecificationExecutor<Expense> {
 
     List<Expense> findByUserId(Long userId);
     List<Expense> findByUserIdAndCategory(Long userId, String category);
     List<Expense> findByUserIdAndDateBetween(Long userId, LocalDate startDate, LocalDate endDate);
     Optional<Expense> findByIdAndUserId(Long id, Long userId);
+    List<Expense> findByIdInAndUserId(Collection<Long> ids, Long userId);
+    List<Expense> findTop200ByUserIdOrderByDateDescIdDesc(Long userId);
 
     @Query("select coalesce(sum(e.amount), 0) from Expense e where e.user.id = :userId")
     BigDecimal sumByUserId(@Param("userId") Long userId);

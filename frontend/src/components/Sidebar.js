@@ -2,11 +2,11 @@ import React from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import spendwiseLogo from "../assets/spendwise-logo.png";
 import Icon from "./Icon";
+import { useQuickAdd } from "./QuickAdd";
 
 export const NAV_ITEMS = [
   { path: "/dashboard", icon: "dashboard", label: "Dashboard" },
   { path: "/expenses", icon: "list", label: "Expenses" },
-  { path: "/add", icon: "plus", label: "Add expense" },
   { path: "/settings", icon: "settings", label: "Settings" },
 ];
 
@@ -31,6 +31,7 @@ export function currentUser() {
 function Sidebar() {
   const signOut = useSignOut();
   const user = currentUser();
+  const quickAdd = useQuickAdd();
 
   return (
     <aside className="sidebar">
@@ -38,6 +39,12 @@ function Sidebar() {
         <span className="brand-mark" style={{ backgroundImage: `url(${spendwiseLogo})` }} aria-hidden="true" />
         <span>SpendWise</span>
       </Link>
+
+      <button className="btn-primary sidebar-add" onClick={quickAdd.open} aria-keyshortcuts="Control+K">
+        <Icon name="plus" strokeWidth={2.5} />
+        Add expense
+        <kbd aria-hidden="true">Ctrl K</kbd>
+      </button>
 
       <nav aria-label="Main" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         {NAV_ITEMS.map(({ path, icon, label }) => (

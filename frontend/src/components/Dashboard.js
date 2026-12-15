@@ -7,6 +7,7 @@ import Icon from "./Icon";
 import { categoryColor } from "../lib/categories";
 import { errorMessage, formatCurrency, formatCurrencyShort, formatDay, formatWeekday, greeting } from "../lib/format";
 import { currentUser } from "./Sidebar";
+import { useQuickAdd } from "./QuickAdd";
 
 ChartJS.register(BarElement, CategoryScale, LinearScale, Tooltip);
 
@@ -118,6 +119,7 @@ function CategoryShare({ categories, total }) {
 function Dashboard() {
   const [state, setState] = useState({ loading: true, error: "" });
   const [data, setData] = useState(null);
+  const { open: openQuickAdd, savedCount } = useQuickAdd();
 
   const fetchAll = useCallback(() => {
     setState({ loading: true, error: "" });
@@ -126,16 +128,17 @@ function Dashboard() {
       api.get("/expenses/weekly-summary"),
       api.get("/expenses/category-summary"),
       api.get("/expenses/weekly-trend"),
-      api.get("/expenses"),
+      api.get("/expenses/search", { params: { size: 5 } }),
       api.get("/users/me"),
     ])
-      .then(([total, weekly, categories, trend, expenses, profile]) => {
+      .then(([total, weekly, categories, trend, recent, profile]) => {
         setData({
           total: Number(total.data || 0),
           weekly: Number(weekly.data || 0),
           categories: categories.data || {},
           trend: trend.data || {},
-          expenses: expenses.data || [],
+          recent: recent.data?.items || [],
+          count: recent.data?.totalItems || 0,
           profile: profile.data || {},
         });
         setState({ loading: false, error: "" });
@@ -143,7 +146,7 @@ function Dashboard() {
       .catch((err) => setState({ loading: false, error: errorMessage(err, "Couldn't load your dashboard.") }));
   }, []);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+  useEffect(() => { fetchAll(); }, [fetchAll, savedCount]);
 
   const view = useMemo(() => {
     if (!data) return null;
@@ -152,11 +155,8 @@ function Dashboard() {
       .sort((a, b) => b[1] - a[1]);
     const budget = Number(data.profile.weeklyBudget || 0);
     const budgetUsed = budget > 0 ? (data.weekly / budget) * 100 : 0;
-    const recent = [...data.expenses]
-      .sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.id - a.id)
-      .slice(0, 5);
-    const average = data.expenses.length ? data.total / data.expenses.length : 0;
-    return { categories, budget, budgetUsed, recent, average, top: categories[0] };
+    const average = data.count ? data.total / data.count : 0;
+    return { categories, budget, budgetUsed, average, top: categories[0] };
   }, [data]);
 
   const user = currentUser();
@@ -169,10 +169,10 @@ function Dashboard() {
           <p className="page-sub" style={{ margin: "0 0 4px" }}>{today}</p>
           <h1>{greeting()}, {user.displayName}</h1>
         </div>
-        <Link to="/add" className="btn-primary hide-mobile"><Icon name="plus" strokeWidth={2.5} />Add expense</Link>
+        <button className="btn-primary hide-mobile" onClick={openQuickAdd}><Icon name="plus" strokeWidth={2.5} />Add expense</button>
       </div>
 
-      {state.loading && (
+      {state.loading && !data && (
         <>
           <div className="grid grid-stats">{[1, 2, 3, 4].map((i) => <div key={i} className="skeleton" style={{ height: 124 }} />)}</div>
           <div className="grid grid-2">{[1, 2].map((i) => <div key={i} className="skeleton" style={{ height: 300 }} />)}</div>
@@ -186,11 +186,11 @@ function Dashboard() {
         </div>
       )}
 
-      {!state.loading && view && !state.error && (
+      {view && !state.error && (
         <>
           <div className="grid grid-stats">
             <StatCard label="Total spent" value={formatCurrency(data.total)}
-              helper={`${data.expenses.length} expense${data.expenses.length === 1 ? "" : "s"} tracked`} />
+              helper={`${data.count} expense${data.count === 1 ? "" : "s"} tracked`} />
             <StatCard label="Last 7 days" value={formatCurrency(data.weekly)}
               helper={view.budget > 0 ? `${Math.round(view.budgetUsed)}% of weekly budget` : "No weekly budget set"}
               tone={view.budget > 0 ? budgetTone(view.budgetUsed) : undefined} />
@@ -251,15 +251,15 @@ function Dashboard() {
               <h2 id="recent-title" className="card-title">Recent expenses</h2>
               <Link to="/expenses" className="link-btn">View all</Link>
             </div>
-            {view.recent.length === 0 ? (
+            {data.recent.length === 0 ? (
               <div className="empty-state">
                 <strong>Nothing here yet</strong>
                 Add your first expense to start tracking.
-                <div style={{ marginTop: 14 }}><Link to="/add" className="btn-primary">Add expense</Link></div>
+                <div style={{ marginTop: 14 }}><button className="btn-primary" onClick={openQuickAdd}>Add expense</button></div>
               </div>
             ) : (
               <div className="row-list">
-                {view.recent.map((e) => (
+                {data.recent.map((e) => (
                   <div className="row-item" key={e.id}>
                     <div className="cat-icon" style={{ background: categoryColor(e.category) }} aria-hidden="true">
                       {(e.title || "?").charAt(0).toUpperCase()}

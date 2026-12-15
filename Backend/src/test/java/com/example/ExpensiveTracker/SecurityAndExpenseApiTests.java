@@ -205,7 +205,12 @@ class SecurityAndExpenseApiTests {
     }
 
     private Expense saveExpense(User owner, String title, String amount, String category, LocalDate date) {
-        Expense expense = new Expense(null, title, new BigDecimal(amount), category, date, owner);
+        Expense expense = new Expense();
+        expense.setTitle(title);
+        expense.setAmount(new BigDecimal(amount));
+        expense.setCategory(category);
+        expense.setDate(date);
+        expense.setUser(owner);
         return expenses.save(expense);
     }
 
