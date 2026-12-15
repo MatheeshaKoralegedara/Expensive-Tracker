@@ -5,6 +5,7 @@ import com.example.ExpensiveTracker.repository.UserRepository;
 import com.example.ExpensiveTracker.dto.RegistrationRequest;
 import com.example.ExpensiveTracker.dto.RegistrationResponse;
 import com.example.ExpensiveTracker.exception.RegistrationException;
+import com.example.ExpensiveTracker.exception.ResourceNotFoundException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -25,7 +26,7 @@ public class UserService {
 
     public User getUserById(Long userId) {
         return userRepository.findById(userId)
-            .orElseThrow(() -> new RegistrationException("User not found"));
+            .orElseThrow(() -> new ResourceNotFoundException("User not found"));
     }
 
     public User updateWeeklyBudget(Long userId, BigDecimal weeklyBudget) {
@@ -113,9 +114,10 @@ public class UserService {
      * Verify user email with token
      */
     public void verifyEmail(String token) {
-        User user = userRepository.findAll().stream()
-            .filter(u -> u.getEmailVerificationToken() != null && u.getEmailVerificationToken().equals(token))
-            .findFirst()
+        if (token == null || token.isBlank()) {
+            throw new RegistrationException("Invalid verification token");
+        }
+        User user = userRepository.findByEmailVerificationToken(token)
             .orElseThrow(() -> new RegistrationException("Invalid verification token"));
 
         user.setIsEmailVerified(true);

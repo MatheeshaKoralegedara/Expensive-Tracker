@@ -1,133 +1,111 @@
 package com.example.ExpensiveTracker.service;
 
+import com.example.ExpensiveTracker.dto.ExpenseRequest;
+import com.example.ExpensiveTracker.exception.ResourceNotFoundException;
 import com.example.ExpensiveTracker.model.Expense;
-import com.example.ExpensiveTracker.repository.ExpenseRepository;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
-import java.util.List;
-import java.time.LocalDate;
-import java.util.*;
-
 import com.example.ExpensiveTracker.model.User;
+import com.example.ExpensiveTracker.repository.ExpenseRepository;
 import com.example.ExpensiveTracker.repository.UserRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 @Service
 public class ExpenseService {
 
-    @Autowired
-    private ExpenseRepository expenseRepository;
+    /** "This week" and the trend both cover today and the 6 days before it. */
+    private static final int WEEK_DAYS = 7;
 
-    @Autowired
-    private UserRepository userRepository;
+    private final ExpenseRepository expenseRepository;
+    private final UserRepository userRepository;
 
-    public Expense saveExpense(Expense expense, Long userId){
-        User user = userRepository.findById(userId).orElseThrow(() -> new RuntimeException("User not found"));
+    public ExpenseService(ExpenseRepository expenseRepository, UserRepository userRepository) {
+        this.expenseRepository = expenseRepository;
+        this.userRepository = userRepository;
+    }
+
+    @Transactional
+    public Expense saveExpense(ExpenseRequest request, Long userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        Expense expense = new Expense();
+        apply(request, expense);
         expense.setUser(user);
         return expenseRepository.save(expense);
     }
 
-    public List<Expense> getAllExpenses(Long userId){
+    public List<Expense> getAllExpenses(Long userId) {
         return expenseRepository.findByUserId(userId);
     }
 
+    @Transactional
     public void deleteExpense(Long id, Long userId) {
-        Expense expense = expenseRepository.findById(id).orElseThrow(() -> new RuntimeException("Expense not found"));
-        if (!expense.getUser().getId().equals(userId)) {
-            throw new RuntimeException("Unauthorized");
-        }
-        expenseRepository.deleteById(id);
+        expenseRepository.delete(findOwned(id, userId));
     }
 
-    public Expense updateExpense(Long id, Expense newExpense, Long userId) {
-    
-    Expense existingExpense = expenseRepository.findById(id)
-            .orElseThrow(() -> new RuntimeException("Expense not found"));
-
-    if (!existingExpense.getUser().getId().equals(userId)) {
-        throw new RuntimeException("Unauthorized");
+    @Transactional
+    public Expense updateExpense(Long id, ExpenseRequest request, Long userId) {
+        Expense existing = findOwned(id, userId);
+        apply(request, existing);
+        return expenseRepository.save(existing);
     }
 
-  
-    existingExpense.setTitle(newExpense.getTitle());
-    existingExpense.setAmount(newExpense.getAmount());
-    existingExpense.setCategory(newExpense.getCategory());
-    existingExpense.setDate(newExpense.getDate());
-
-    
-    return expenseRepository.save(existingExpense);
-}
-
-    public List<Expense> getExpensesByCategory (String category, Long userId){
+    public List<Expense> getExpensesByCategory(String category, Long userId) {
         return expenseRepository.findByUserIdAndCategory(userId, category);
     }
 
-    public List<Expense> getExpensesByDateRange(LocalDate start, LocalDate end, Long userId){
+    public List<Expense> getExpensesByDateRange(LocalDate start, LocalDate end, Long userId) {
         return expenseRepository.findByUserIdAndDateBetween(userId, start, end);
     }
 
-    public double getWeeklySummary(Long userId) {
-
+    public BigDecimal getWeeklySummary(Long userId) {
         LocalDate today = LocalDate.now();
-        LocalDate lastWeek = today.minusDays(7);
-
-        List<Expense> expenses = expenseRepository.findByUserIdAndDateBetween(userId, lastWeek, today);
-
-        double total = 0;
-
-        for (Expense e : expenses) {
-            total += e.getAmount();
-        }
-        return total;
+        return expenseRepository.sumByUserIdAndDateBetween(userId, today.minusDays(WEEK_DAYS - 1), today);
     }
 
-    public double getTotalExpenses(Long userId) {
-        List<Expense> expenses = expenseRepository.findByUserId(userId);
-
-        double total = 0;
-
-        for (Expense e : expenses){
-            total += e.getAmount();
-        }
-        return total;
+    public BigDecimal getTotalExpenses(Long userId) {
+        return expenseRepository.sumByUserId(userId);
     }
 
-    public Map<String, Double> getExpensesByCategorySummary(Long userId) {
-
-        List<Expense> expenses = expenseRepository.findByUserId(userId);
-        Map<String, Double> summary = new HashMap<>();
-
-        for (Expense e : expenses) {
-            String category = e.getCategory();
-            double amount = e.getAmount();
-
-            summary.put(category, summary.getOrDefault(category, 0.0) + amount);
+    public Map<String, BigDecimal> getExpensesByCategorySummary(Long userId) {
+        Map<String, BigDecimal> summary = new HashMap<>();
+        for (Object[] row : expenseRepository.sumByCategory(userId)) {
+            summary.put((String) row[0], (BigDecimal) row[1]);
         }
         return summary;
-
     }
 
-    public Map<LocalDate, Double> getWeeklyTrend(Long userId){
-
-        Map<LocalDate, Double> trend = new LinkedHashMap<>();
-
+    /** One query for the whole week, then totals per day (days with no spend are 0). */
+    public Map<LocalDate, BigDecimal> getWeeklyTrend(Long userId) {
         LocalDate today = LocalDate.now();
+        LocalDate start = today.minusDays(WEEK_DAYS - 1);
 
-        for(int i = 6; i>=0; i--){
-            LocalDate date = today.minusDays(i);
-
-            double total = expenseRepository.findByUserId(userId).stream()
-                    .filter(e -> e.getDate().equals(date))
-                    .mapToDouble(Expense::getAmount)
-                    .sum();
-            trend.put(date,total);        
-
+        Map<LocalDate, BigDecimal> trend = new LinkedHashMap<>();
+        for (LocalDate day = start; !day.isAfter(today); day = day.plusDays(1)) {
+            trend.put(day, BigDecimal.ZERO);
         }
-
+        for (Expense e : expenseRepository.findByUserIdAndDateBetween(userId, start, today)) {
+            trend.merge(e.getDate(), e.getAmount(), BigDecimal::add);
+        }
         return trend;
     }
 
+    /** Another user's expense is reported as not found, so ids cannot be probed. */
+    private Expense findOwned(Long id, Long userId) {
+        return expenseRepository.findByIdAndUserId(id, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Expense not found"));
+    }
 
-
-
-    
+    private static void apply(ExpenseRequest request, Expense expense) {
+        expense.setTitle(request.title().trim());
+        expense.setAmount(request.amount());
+        expense.setCategory(request.category().trim());
+        expense.setDate(request.date());
+    }
 }

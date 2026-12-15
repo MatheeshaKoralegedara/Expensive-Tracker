@@ -2,12 +2,30 @@ package com.example.ExpensiveTracker.repository;
 
 import com.example.ExpensiveTracker.model.Expense;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 public interface ExpenseRepository extends JpaRepository<Expense, Long> {
 
     List<Expense> findByUserId(Long userId);
     List<Expense> findByUserIdAndCategory(Long userId, String category);
     List<Expense> findByUserIdAndDateBetween(Long userId, LocalDate startDate, LocalDate endDate);
+    Optional<Expense> findByIdAndUserId(Long id, Long userId);
+
+    @Query("select coalesce(sum(e.amount), 0) from Expense e where e.user.id = :userId")
+    BigDecimal sumByUserId(@Param("userId") Long userId);
+
+    @Query("select coalesce(sum(e.amount), 0) from Expense e "
+            + "where e.user.id = :userId and e.date between :start and :end")
+    BigDecimal sumByUserIdAndDateBetween(@Param("userId") Long userId,
+                                         @Param("start") LocalDate start,
+                                         @Param("end") LocalDate end);
+
+    @Query("select e.category, sum(e.amount) from Expense e where e.user.id = :userId group by e.category")
+    List<Object[]> sumByCategory(@Param("userId") Long userId);
 }

@@ -36,6 +36,7 @@ jobs:
       SPRING_MAIL_USERNAME: dummy@example.com
       SPRING_MAIL_PASSWORD: dummy
       APP_FRONTEND_URL: http://localhost:3000
+      JWT_SECRET: ci-only-secret-0123456789abcdefghijklmnop
 
     steps:
       - name: Checkout code

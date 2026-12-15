@@ -2,6 +2,7 @@ package com.example.ExpensiveTracker.controller;
 
 import com.example.ExpensiveTracker.model.User;
 import com.example.ExpensiveTracker.service.UserService;
+import com.example.ExpensiveTracker.security.JwtService;
 import com.example.ExpensiveTracker.dto.RegistrationRequest;
 import com.example.ExpensiveTracker.dto.RegistrationResponse;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,6 +18,9 @@ public class AuthController {
 
     @Autowired
     private UserService userService;
+
+    @Autowired
+    private JwtService jwtService;
 
     /**
      * Register a new user with advanced validation
@@ -35,7 +39,7 @@ public class AuthController {
         User authenticatedUser = userService.authenticateUser(user.getUsername(), user.getPassword());
         
         Map<String, Object> response = new HashMap<>();
-        response.put("token", "dummy-token-" + authenticatedUser.getId());
+        response.put("token", jwtService.generateToken(authenticatedUser.getId()));
         response.put("user", new HashMap<String, Object>() {{
             put("id", authenticatedUser.getId());
             put("username", authenticatedUser.getUsername());

@@ -1,82 +1,84 @@
 package com.example.ExpensiveTracker.controller;
 
+import com.example.ExpensiveTracker.dto.ExpenseRequest;
 import com.example.ExpensiveTracker.model.Expense;
 import com.example.ExpensiveTracker.service.ExpenseService;
-import com.example.ExpensiveTracker.util.AuthTokenUtil;
-import org.springframework.beans.factory.annotation.Autowired;
+import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import java.time.LocalDate;
 
-
+/**
+ * Every handler gets the caller's id from the verified JWT (the security principal),
+ * never from anything the client sends.
+ */
 @RestController
 @RequestMapping("/api/expenses")
 public class ExpenseController {
 
-    @Autowired
-    private ExpenseService expenseService;
+    private final ExpenseService expenseService;
+
+    public ExpenseController(ExpenseService expenseService) {
+        this.expenseService = expenseService;
+    }
 
     @PostMapping
-    public Expense addExpense(@RequestBody Expense expense, @RequestHeader(value = "Authorization", required = false) String authHeader){
-        return expenseService.saveExpense(expense, AuthTokenUtil.getUserIdFromHeader(authHeader));
+    public Expense addExpense(@Valid @RequestBody ExpenseRequest request, @AuthenticationPrincipal Long userId) {
+        return expenseService.saveExpense(request, userId);
     }
-    
-    @GetMapping
-    public List<Expense> getAllExpenses(@RequestHeader(value = "Authorization", required = false) String authHeader){
-        return expenseService.getAllExpenses(AuthTokenUtil.getUserIdFromHeader(authHeader));
 
+    @GetMapping
+    public List<Expense> getAllExpenses(@AuthenticationPrincipal Long userId) {
+        return expenseService.getAllExpenses(userId);
     }
 
     @DeleteMapping("/{id}")
-    public String deleteExpense(@PathVariable Long id, @RequestHeader(value = "Authorization", required = false) String authHeader){
-        expenseService.deleteExpense(id, AuthTokenUtil.getUserIdFromHeader(authHeader));
+    public String deleteExpense(@PathVariable Long id, @AuthenticationPrincipal Long userId) {
+        expenseService.deleteExpense(id, userId);
         return "Deleted Successfully";
     }
 
     @PutMapping("/{id}")
-    public Expense updateExpense(@PathVariable Long id,@RequestBody Expense expense, @RequestHeader(value = "Authorization", required = false) String authHeader){
-        return expenseService.updateExpense(id, expense, AuthTokenUtil.getUserIdFromHeader(authHeader));
+    public Expense updateExpense(@PathVariable Long id, @Valid @RequestBody ExpenseRequest request,
+                                 @AuthenticationPrincipal Long userId) {
+        return expenseService.updateExpense(id, request, userId);
     }
 
     @GetMapping("/category/{category}")
-    public List<Expense> getExpensesByCategory (@PathVariable String category, @RequestHeader(value = "Authorization", required = false) String authHeader){
-        return expenseService.getExpensesByCategory(category, AuthTokenUtil.getUserIdFromHeader(authHeader));
+    public List<Expense> getExpensesByCategory(@PathVariable String category, @AuthenticationPrincipal Long userId) {
+        return expenseService.getExpensesByCategory(category, userId);
     }
 
     @GetMapping("/weekly-summary")
-    public double getWeeklySummary(@RequestHeader(value = "Authorization", required = false) String authHeader){
-        return expenseService.getWeeklySummary(AuthTokenUtil.getUserIdFromHeader(authHeader));
+    public BigDecimal getWeeklySummary(@AuthenticationPrincipal Long userId) {
+        return expenseService.getWeeklySummary(userId);
     }
 
     @GetMapping("/total")
-    public double getTotalExpenses(@RequestHeader(value = "Authorization", required = false) String authHeader){
-        return expenseService.getTotalExpenses(AuthTokenUtil.getUserIdFromHeader(authHeader));
+    public BigDecimal getTotalExpenses(@AuthenticationPrincipal Long userId) {
+        return expenseService.getTotalExpenses(userId);
     }
 
     @GetMapping("/category-summary")
-    public Map<String, Double> getCategorySummary(@RequestHeader(value = "Authorization", required = false) String authHeader){
-        return expenseService.getExpensesByCategorySummary(AuthTokenUtil.getUserIdFromHeader(authHeader));
+    public Map<String, BigDecimal> getCategorySummary(@AuthenticationPrincipal Long userId) {
+        return expenseService.getExpensesByCategorySummary(userId);
     }
 
     @GetMapping("/weekly-trend")
-    public Map<LocalDate, Double> getWeeklyTrend(@RequestHeader(value = "Authorization", required = false) String authHeader){
-        return expenseService.getWeeklyTrend(AuthTokenUtil.getUserIdFromHeader(authHeader));
+    public Map<LocalDate, BigDecimal> getWeeklyTrend(@AuthenticationPrincipal Long userId) {
+        return expenseService.getWeeklyTrend(userId);
     }
 
     @GetMapping("/filter")
     public List<Expense> filterByDate(
-            @RequestParam String start,
-            @RequestParam String end,
-            @RequestHeader(value = "Authorization", required = false) String authHeader) {
-        LocalDate startDate = LocalDate.parse(start);
-        LocalDate endDate = LocalDate.parse(end);
-                
-        return expenseService.getExpensesByDateRange(startDate, endDate, AuthTokenUtil.getUserIdFromHeader(authHeader));
-                
-            }
-    
-
-
-
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate start,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end,
+            @AuthenticationPrincipal Long userId) {
+        return expenseService.getExpensesByDateRange(start, end, userId);
+    }
 }
