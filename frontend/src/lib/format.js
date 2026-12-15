@@ -46,6 +46,16 @@ export function formatDay(iso) {
   return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
 }
 
+/** Whole days from today: 0 today, 1 tomorrow, -1 yesterday. */
+export function daysUntil(iso) {
+  return Math.round((parseIso(iso) - parseIso(todayIso())) / 86400000);
+}
+
+/** Whether typed text is an amount above zero with at most 2 decimals. */
+export function isMoney(text) {
+  return /^\d{1,10}(\.\d{1,2})?$/.test(String(text).trim()) && Number(text) > 0;
+}
+
 /** "2026-12-15" -> "2026-12" */
 export function monthOf(iso) {
   return String(iso).slice(0, 7);

@@ -12,6 +12,7 @@ import DashboardPage from "./pages/DashboardPage";
 import ExpensesPage from "./pages/ExpensesPage";
 import AddExpensePage from "./pages/AddExpensePage";
 import BudgetsPage from "./pages/BudgetsPage";
+import RecurringPage from "./pages/RecurringPage";
 import SettingsPage from "./pages/SettingsPage";
 import { ToastProvider } from "./components/Toast";
 
@@ -36,6 +37,7 @@ function App() {
         <Route path="/expenses" element={<ProtectedAppPage><ExpensesPage /></ProtectedAppPage>} />
         <Route path="/add" element={<ProtectedAppPage><AddExpensePage /></ProtectedAppPage>} />
         <Route path="/budgets" element={<ProtectedAppPage><BudgetsPage /></ProtectedAppPage>} />
+        <Route path="/recurring" element={<ProtectedAppPage><RecurringPage /></ProtectedAppPage>} />
         <Route path="/settings" element={<ProtectedAppPage><SettingsPage /></ProtectedAppPage>} />
       </Routes>
     </ToastProvider>

@@ -24,6 +24,17 @@ const PATHS = {
   close: <path d="M18 6L6 18M6 6l12 12" />,
   left: <path d="M15 18l-6-6 6-6" />,
   right: <path d="M9 18l6-6-6-6" />,
+  repeat: <path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3" />,
+  pause: <path d="M8 5v14M16 5v14" />,
+  play: <path d="M7 4l12 8-12 8z" />,
+  up: <path d="M3 17l6-6 4 4 8-8M15 7h6v6" />,
+  down: <path d="M3 7l6 6 4-4 8 8M15 17h6v-6" />,
+  calendar: (
+    <>
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <path d="M3 10h18M8 3v4M16 3v4" />
+    </>
+  ),
   check: <path d="M20 6L9 17l-5-5" />,
   alert: (
     <>

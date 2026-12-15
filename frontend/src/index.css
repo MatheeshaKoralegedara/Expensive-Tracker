@@ -279,6 +279,22 @@ select.input-field { appearance: none; cursor: pointer; padding-right: 36px;
 .budget-limit { width: 200px; flex-shrink: 0; }
 .budget-save { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 18px; }
 
+/* Recurring bills and insights */
+.grid.fill:empty { display: none; }
+.bill-row .meta.due { color: var(--warn-text); }
+.bill-row.inactive .main, .bill-row.inactive .amount { opacity: .6; }
+.bill-actions { display: flex; align-items: center; gap: 4px; }
+.choice { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; }
+.choice:has(input:checked) { border-color: var(--accent); background: var(--accent-tint); }
+.choice input { margin: 2px 0 0; accent-color: var(--accent); }
+.choice .field-hint { display: block; margin-top: 3px; }
+.insights { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; line-height: 1.5; }
+.insights li { display: flex; align-items: flex-start; gap: 12px; }
+.insight-icon { display: flex; padding: 7px; border-radius: 9px; background: var(--surface-2); color: var(--accent-text); }
+.insight-icon.warn { background: var(--warn-tint); color: var(--warn-text); }
+.insight-icon.good { background: var(--good-tint); color: var(--good-text); }
+.only-mobile { display: none; }
+
 /* Expenses table */
 .table-wrap { overflow-x: auto; }
 .t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
@@ -426,6 +442,10 @@ select.input-field { appearance: none; cursor: pointer; padding-right: 36px;
 
   .page-header h1 { font-size: 24px; }
   .page-header .hide-mobile { display: none; }
+  .only-mobile { display: inline-flex; }
+  .bill-row { flex-wrap: wrap; }
+  .bill-row .bill-actions { flex: 1 1 100%; justify-content: flex-end; }
+  .bill-row .title { white-space: normal; }
   .grid-2, .grid-3 { grid-template-columns: 1fr; }
   .grid-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .stat-value { font-size: 22px; }

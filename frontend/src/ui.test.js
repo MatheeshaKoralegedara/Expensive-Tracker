@@ -8,6 +8,7 @@ import ExpenseForm from "./components/ExpenseForm";
 import ExpensesPage from "./pages/ExpensesPage";
 import Dashboard from "./components/Dashboard";
 import BudgetsPage from "./pages/BudgetsPage";
+import RecurringPage from "./pages/RecurringPage";
 import AppShell from "./components/AppShell";
 import { budgetWarnings } from "./lib/budgets";
 import { formatCurrency, formatDay, monthOf, monthRange, shiftMonth, todayIso, yesterdayIso } from "./lib/format";
@@ -40,6 +41,15 @@ const SUMMARY = {
   recent: [{ id: 1, title: "Keells", amount: 900, category: "Food", date: todayIso() }],
 };
 
+const RECURRING = {
+  items: [
+    { id: 7, title: "Electricity", amount: 5000, category: "Bills", paymentMethod: null, frequency: "MONTHLY", nextDate: yesterdayIso(), endDate: null, autoAdd: false, paused: false, ended: false },
+    { id: 8, title: "Netflix", amount: 1500, category: "Entertainment", paymentMethod: "Card", frequency: "MONTHLY", nextDate: "2099-01-01", endDate: null, autoAdd: true, paused: true, ended: false },
+  ],
+  monthlyCost: 5000, dueThisMonth: 3000,
+  upcoming: [{ id: 7, title: "Electricity", amount: 5000, category: "Bills", date: yesterdayIso(), payable: true, waiting: 1 }],
+};
+
 function pageOf(items, extra = {}) {
   return {
     items, page: 0, size: 20, totalItems: items.length, totalPages: items.length ? 1 : 0,
@@ -49,7 +59,7 @@ function pageOf(items, extra = {}) {
 
 /** Answers each GET by URL; `responses` overrides the defaults. */
 function mockGet(responses = {}) {
-  const all = { "/expenses/suggestions": SUGGESTIONS, "/expenses/search": pageOf(EXPENSES), ...responses };
+  const all = { "/expenses/suggestions": SUGGESTIONS, "/expenses/search": pageOf(EXPENSES), "/recurring": { items: [], upcoming: [], monthlyCost: 0, dueThisMonth: 0 }, "/insights": [], ...responses };
   api.get.mockImplementation((url) => Promise.resolve({ data: all[url] }));
 }
 
@@ -69,6 +79,7 @@ beforeEach(() => {
   localStorage.clear();
   localStorage.setItem("username", "alice");
   localStorage.setItem("firstName", "Alice");
+  sessionStorage.setItem("recurringRun", `alice ${todayIso()}`); // already done today
 });
 
 describe("format helpers", () => {
@@ -285,6 +296,26 @@ describe("Dashboard", () => {
       .toBe(`/expenses?category=Food&from=${from}&to=${to}`);
   });
 
+  test("shows bills, what is left after them, and insights", async () => {
+    mockGet({
+      "/summary": SUMMARY,
+      "/recurring": RECURRING,
+      "/insights": [
+        { type: "CATEGORY_UP", name: "Food", amount: 1400, usual: 1000 },
+        { type: "EXPECTED_TOTAL", name: null, amount: 48040, usual: 45000 },
+        { type: "WEEKDAY", name: "SATURDAY", amount: 900, usual: null },
+      ],
+    });
+    const { container } = renderWithApp(<Dashboard />);
+    expect(await screen.findByRole("button", { name: "Pay Electricity" })).toBeTruthy();
+    expect(screen.getByText("1 day overdue")).toBeTruthy();
+    expect(screen.getByText(/Rs. 1,000.00 left after Rs. 3,000.00 of bills still due/)).toBeTruthy();
+    await screen.findByText("Insights");
+    expect(container.textContent).toContain("Food is 40% higher than usual at this point in the month: Rs. 1,400 instead of Rs. 1,000");
+    expect(container.textContent).toContain("about Rs. 48,000 this month");
+    expect(container.textContent).toContain("You spend most on Saturdays");
+  });
+
   test("switches month, but not past the current one", async () => {
     mockGet({ "/summary": SUMMARY });
     renderWithApp(<Dashboard />);
@@ -343,6 +374,67 @@ describe("Budgets", () => {
     at(1050, 1000);
     expect(await budgetWarnings(added)).toEqual(["Food is Rs. 50.00 over its monthly limit"]);
     expect(await budgetWarnings({ ...added, date: "2020-01-01" })).toEqual([]);
+  });
+});
+
+describe("Recurring", () => {
+  test("pays a bill with a changed amount", async () => {
+    api.post.mockResolvedValue({ data: "" });
+    mockGet({ "/recurring": RECURRING, "/summary": SUMMARY });
+    renderWithApp(<AppShell><RecurringPage /></AppShell>);
+
+    userEvent.click(await screen.findByRole("button", { name: "Pay Electricity" }));
+    const dialog = screen.getByRole("dialog", { name: "Pay Electricity" });
+    const amount = within(dialog).getByLabelText("Amount (Rs.)");
+    expect(amount.value).toBe("5000.00");
+    expect(within(dialog).getByLabelText("Expense date").value).toBe(yesterdayIso());
+    userEvent.clear(amount);
+    userEvent.type(amount, "4321.5");
+    userEvent.click(within(dialog).getByRole("button", { name: "Save expense" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/recurring/7/pay", { dueDate: yesterdayIso(), amount: 4321.5, date: yesterdayIso() }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.get.mock.calls.filter(([url]) => url === "/recurring")).toHaveLength(2);
+  });
+
+  test("checks and saves a new one", async () => {
+    api.post.mockResolvedValue({ data: "" });
+    renderWithApp(<AppShell><RecurringPage /></AppShell>);
+    userEvent.click(await screen.findByRole("button", { name: "Add recurring" }));
+    const drawer = screen.getByRole("dialog");
+    userEvent.click(within(drawer).getByRole("button", { name: "Add recurring expense" }));
+    expect(within(drawer).getByText("Enter a name, like Rent")).toBeTruthy();
+    expect(api.post).not.toHaveBeenCalled();
+
+    userEvent.type(within(drawer).getByLabelText("Name"), "Rent");
+    userEvent.type(within(drawer).getByLabelText("Amount (Rs.)"), "50000");
+    userEvent.selectOptions(within(drawer).getByLabelText("Category"), "Bills");
+    userEvent.click(within(drawer).getByLabelText(/Ask me first/));
+    userEvent.click(within(drawer).getByRole("button", { name: "Add recurring expense" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/recurring", {
+      title: "Rent", amount: 50000, category: "Bills", paymentMethod: null, frequency: "MONTHLY",
+      nextDate: todayIso(), endDate: null, autoAdd: false,
+    }, { params: { today: todayIso() } }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  test("resumes a paused one", async () => {
+    api.put.mockResolvedValue({ data: "" });
+    mockGet({ "/recurring": RECURRING });
+    renderWithApp(<AppShell><RecurringPage /></AppShell>);
+    userEvent.click(await screen.findByRole("button", { name: "Resume Netflix" }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/recurring/8/paused", null, { params: { value: false, today: todayIso() } }));
+    expect(await screen.findByText("Netflix is active again")).toBeTruthy();
+  });
+
+  test("opening the app adds what is due, once a day", async () => {
+    sessionStorage.clear();
+    api.post.mockResolvedValue({ data: { added: 2 } });
+    const first = renderWithApp(<AppShell><ExpensesPage /></AppShell>);
+    expect(await screen.findByText("2 recurring expenses were added")).toBeTruthy();
+    await waitFor(() => expect(searches()).toHaveLength(2));
+    first.unmount();
+    renderWithApp(<AppShell><p>content</p></AppShell>);
+    expect(api.post).toHaveBeenCalledTimes(1);
   });
 });
 
