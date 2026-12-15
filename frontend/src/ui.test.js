@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import api from "./api";
@@ -18,6 +18,32 @@ jest.mock("./api", () => ({
 // Chart.js needs a real canvas; the chart itself is not under test here.
 jest.mock("react-chartjs-2", () => ({ Bar: () => null }));
 
+const SUGGESTIONS = [
+  { title: "Keells groceries", category: "Food", paymentMethod: "Card" },
+  { title: "Bus pass", category: "Transportation", paymentMethod: null },
+];
+
+const EXPENSES = [
+  { id: 2, title: "Coffee", amount: 450, category: "Food", date: "2026-12-10", paymentMethod: "Cash", note: "with team", tags: ["work"] },
+  { id: 3, title: "Bus pass", amount: 1200, category: "Transportation", date: "2026-12-05", paymentMethod: null, note: null, tags: [] },
+  { id: 1, title: "Rent", amount: 50000, category: "Bills", date: "2026-12-01", paymentMethod: null, note: null, tags: [] },
+];
+
+function pageOf(items, extra = {}) {
+  return {
+    items, page: 0, size: 20, totalItems: items.length, totalPages: items.length ? 1 : 0,
+    totalAmount: items.reduce((sum, e) => sum + e.amount, 0), ...extra,
+  };
+}
+
+/** Answers each GET by URL; `responses` overrides the defaults. */
+function mockGet(responses = {}) {
+  const all = { "/expenses/suggestions": SUGGESTIONS, "/expenses/search": pageOf(EXPENSES), ...responses };
+  api.get.mockImplementation((url) => Promise.resolve({ data: all[url] }));
+}
+
+const searches = () => api.get.mock.calls.filter(([url]) => url === "/expenses/search").map(([, config]) => config.params);
+
 function renderWithApp(ui, route = "/") {
   return render(
     <MemoryRouter initialEntries={[route]}>
@@ -28,6 +54,7 @@ function renderWithApp(ui, route = "/") {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockGet();
   localStorage.clear();
   localStorage.setItem("username", "alice");
   localStorage.setItem("firstName", "Alice");
@@ -47,8 +74,9 @@ describe("format helpers", () => {
 });
 
 describe("ExpenseForm", () => {
-  test("shows errors and does not call the API when empty", () => {
+  test("shows errors and does not call the API when empty", async () => {
     renderWithApp(<ExpenseForm />);
+    await screen.findByRole("button", { name: /Keells groceries/ });
     userEvent.click(screen.getByRole("button", { name: "Add expense" }));
 
     expect(screen.getByText("Enter an amount")).toBeTruthy();
@@ -57,62 +85,117 @@ describe("ExpenseForm", () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 
-  test("rejects more than two decimal places", () => {
+  test("rejects more than two decimal places", async () => {
     renderWithApp(<ExpenseForm />);
+    await screen.findByRole("button", { name: /Keells groceries/ });
     userEvent.type(screen.getByLabelText("Amount"), "10.555");
     userEvent.click(screen.getByRole("button", { name: "Add expense" }));
     expect(screen.getByText("Use at most 2 decimal places")).toBeTruthy();
   });
 
-  test("posts the expense with the chosen category and confirms", async () => {
+  test("posts every field and confirms", async () => {
     api.post.mockResolvedValue({ data: { id: 1 } });
     renderWithApp(<ExpenseForm />);
 
     userEvent.type(screen.getByLabelText("Amount"), "1250.50");
     userEvent.type(screen.getByLabelText("What was it for?"), "Groceries");
     userEvent.click(screen.getByRole("button", { name: "Food" }));
-    expect(screen.getByRole("button", { name: "Food" }).getAttribute("aria-pressed")).toBe("true");
+    userEvent.click(screen.getByRole("button", { name: "Card" }));
+    userEvent.click(screen.getByRole("button", { name: /note or tags/ }));
+    userEvent.type(screen.getByLabelText("Note (optional)"), "weekly shop");
+    userEvent.type(screen.getByLabelText("Tags (optional)"), "#Family, home, family");
     userEvent.click(screen.getByRole("button", { name: "Add expense" }));
 
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/expenses", {
       title: "Groceries", amount: 1250.5, category: "Food", date: todayIso(),
+      paymentMethod: "Card", note: "weekly shop", tags: ["family", "home"],
     }));
     expect(await screen.findByText("Expense added")).toBeTruthy();
     expect(screen.getByLabelText("What was it for?").value).toBe("");
   });
+
+  test("a suggestion fills in the title, category and payment method", async () => {
+    renderWithApp(<ExpenseForm />);
+    await screen.findByRole("button", { name: /Bus pass/ });
+    userEvent.type(screen.getByLabelText("What was it for?"), "kee");
+    expect(screen.queryByRole("button", { name: /Bus pass/ })).toBeNull();
+
+    userEvent.click(screen.getByRole("button", { name: /Keells groceries/ }));
+    expect(screen.getByLabelText("What was it for?").value).toBe("Keells groceries");
+    expect(screen.getByRole("button", { name: "Food" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Card" }).getAttribute("aria-pressed")).toBe("true");
+  });
 });
 
 describe("ExpensesPage", () => {
-  const expenses = [
-    { id: 1, title: "Rent", amount: 50000, category: "Bills", date: "2026-12-01" },
-    { id: 2, title: "Coffee", amount: 450, category: "Food", date: "2026-12-10" },
-    { id: 3, title: "Bus pass", amount: 1200, category: "Transportation", date: "2026-12-05" },
-  ];
-
-  test("filters by search and shows the total of what is visible", async () => {
-    api.get.mockResolvedValue({ data: expenses });
+  test("shows the server's count and total, notes and tags", async () => {
+    mockGet({ "/expenses/search": pageOf(EXPENSES, { totalItems: 45, totalPages: 3, totalAmount: 99999.5 }) });
     renderWithApp(<ExpensesPage />);
 
-    expect((await screen.findAllByText("Coffee")).length).toBeGreaterThan(0);
-    userEvent.type(screen.getByLabelText("Search"), "cof");
+    expect((await screen.findAllByText("#work")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("with team").length).toBeGreaterThan(0);
+    expect(screen.getByText("45 expenses")).toBeTruthy();
+    expect(screen.getByText("Rs. 99,999.50")).toBeTruthy();
+    expect(screen.getByText("1–3 of 45")).toBeTruthy();
 
-    expect(screen.queryAllByText("Rent")).toHaveLength(0);
-    expect(screen.getByText(/Total shown/).textContent).toContain("Rs. 450.00");
+    userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(searches().pop()).toMatchObject({ page: 1 }));
   });
 
-  test("asks before deleting, then removes the expense", async () => {
-    api.get.mockResolvedValue({ data: expenses });
-    api.delete.mockResolvedValue({ data: "Deleted Successfully" });
+  test("sends filters and sorting to the server", async () => {
+    renderWithApp(<ExpensesPage />);
+    await screen.findAllByText("Coffee");
+    expect(searches()).toEqual([{ sort: "date", dir: "desc", page: 0, size: 20 }]);
+
+    userEvent.type(screen.getByLabelText("Search"), "cof");
+    userEvent.selectOptions(screen.getByLabelText("Paid with"), "Cash");
+    await waitFor(() => expect(searches().pop()).toMatchObject({ q: "cof", paymentMethod: "Cash", page: 0 }));
+
+    userEvent.click(screen.getByRole("button", { name: /^Amount/ }));
+    await waitFor(() => expect(searches().pop()).toMatchObject({ q: "cof", sort: "amount", dir: "desc" }));
+  });
+
+  test("changes the category of the selected expenses", async () => {
+    api.post.mockResolvedValue({ data: { affected: 2 } });
+    renderWithApp(<ExpensesPage />);
+    await screen.findAllByText("Coffee");
+
+    userEvent.click(screen.getAllByLabelText("Select Coffee")[0]);
+    userEvent.click(screen.getAllByLabelText("Select Rent")[0]);
+    expect(screen.getByText("2 selected")).toBeTruthy();
+    expect(screen.getByText("Rs. 50,450.00")).toBeTruthy();
+
+    userEvent.selectOptions(screen.getByLabelText("Change category"), "Other");
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/expenses/bulk", { ids: [2, 1], action: "SET_CATEGORY", value: "Other" }));
+    expect(await screen.findByText("2 expenses moved to Other")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("2 selected")).toBeNull());
+  });
+
+  test("asks before deleting, then reloads", async () => {
+    api.post.mockResolvedValue({ data: { affected: 1 } });
     renderWithApp(<ExpensesPage />);
 
     userEvent.click(await screen.findByRole("button", { name: "Delete Coffee" }));
     const dialog = screen.getByRole("alertdialog");
-    expect(api.delete).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
 
+    mockGet({ "/expenses/search": pageOf(EXPENSES.slice(1)) });
     userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/expenses/2"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/expenses/bulk", { ids: [2], action: "DELETE", value: null }));
     await waitFor(() => expect(screen.queryAllByText("Coffee")).toHaveLength(0));
     expect(screen.getByText("Expense deleted")).toBeTruthy();
+  });
+
+  test("goes back a page when the current one no longer exists", async () => {
+    api.get.mockImplementation((url, config) => Promise.resolve({
+      data: config.params.page === 0
+        ? pageOf(EXPENSES, { totalPages: 2, totalItems: 23 })
+        : pageOf([], { page: 1, totalPages: 1, totalItems: 20 }),
+    }));
+    renderWithApp(<ExpensesPage />);
+    userEvent.click(await screen.findByRole("button", { name: "Next" }));
+    await waitFor(() => expect(searches().map((p) => p.page)).toEqual([0, 1, 0]));
+    expect((await screen.findAllByText("Coffee")).length).toBeGreaterThan(0);
   });
 
   test("shows an error with a retry when loading fails", async () => {
@@ -120,29 +203,66 @@ describe("ExpensesPage", () => {
     renderWithApp(<ExpensesPage />);
     expect(await screen.findByText("Server down")).toBeTruthy();
 
-    api.get.mockResolvedValue({ data: expenses });
     userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect((await screen.findAllByText("Rent")).length).toBeGreaterThan(0);
   });
 });
 
+describe("Quick add", () => {
+  const openWithShortcut = () => fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+
+  const fillIn = (dialog, title) => {
+    userEvent.type(within(dialog).getByLabelText("Amount"), "100");
+    userEvent.type(within(dialog).getByLabelText("What was it for?"), title);
+    userEvent.click(within(dialog).getByRole("button", { name: "Food" }));
+  };
+
+  test("Ctrl+K opens it, 'add another' keeps it open, saving closes it and reloads the page", async () => {
+    api.post.mockResolvedValue({ data: { id: 9 } });
+    renderWithApp(<AppShell><ExpensesPage /></AppShell>, "/expenses");
+    await screen.findAllByText("Coffee");
+    expect(searches()).toHaveLength(1);
+
+    openWithShortcut();
+    const dialog = screen.getByRole("dialog", { name: "Add expense" });
+    fillIn(dialog, "Tea");
+    userEvent.click(within(dialog).getByRole("button", { name: "Save & add another" }));
+    await waitFor(() => expect(searches()).toHaveLength(2));
+    expect(within(dialog).getByLabelText("Amount").value).toBe("");
+
+    fillIn(dialog, "Cake");
+    userEvent.click(within(dialog).getByRole("button", { name: "Add expense" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(searches()).toHaveLength(3));
+    expect(api.post).toHaveBeenCalledTimes(2);
+  });
+
+  test("Esc closes it", async () => {
+    renderWithApp(<AppShell><p>content</p></AppShell>);
+    openWithShortcut();
+    await screen.findByRole("button", { name: /Keells groceries/ });
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
 describe("Dashboard", () => {
   test("shows totals, budget left and top category", async () => {
-    const responses = {
+    mockGet({
       "/expenses/total": 1000.35,
       "/expenses/weekly-summary": 250,
       "/expenses/category-summary": { Food: 800.35, Bills: 200 },
       "/expenses/weekly-trend": { [todayIso()]: 250 },
-      "/expenses": [{ id: 1, title: "Keells", amount: 800.35, category: "Food", date: todayIso() }],
+      "/expenses/search": pageOf([{ id: 1, title: "Keells", amount: 800.35, category: "Food", date: todayIso() }], { totalItems: 10 }),
       "/users/me": { weeklyBudget: 1000 },
-    };
-    api.get.mockImplementation((url) => Promise.resolve({ data: responses[url] }));
+    });
     renderWithApp(<Dashboard />);
 
     expect((await screen.findAllByText("Rs. 1,000.35")).length).toBeGreaterThan(0);
+    expect(screen.getByText("10 expenses tracked")).toBeTruthy();
+    expect(screen.getByText("Rs. 100.04")).toBeTruthy(); // average over all 10, not the 1 shown
     expect(screen.getByText("Rs. 750.00 left")).toBeTruthy();
     expect(screen.getByText("25% of weekly budget")).toBeTruthy();
-    expect(screen.getAllByText("Food").length).toBeGreaterThan(0);
     expect(screen.getByText("Keells")).toBeTruthy();
   });
 });
@@ -152,6 +272,6 @@ describe("AppShell", () => {
     renderWithApp(<AppShell><p>content</p></AppShell>, "/expenses");
     const sidebar = screen.getAllByRole("navigation", { name: "Main" })[0];
     expect(within(sidebar).getByRole("link", { name: "Expenses" }).className).toContain("active");
-    expect(screen.getAllByRole("link", { name: "Add expense" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Add expense" }).length).toBeGreaterThan(0);
   });
 });

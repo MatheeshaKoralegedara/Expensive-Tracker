@@ -1,6 +1,10 @@
 package com.example.ExpensiveTracker.controller;
 
+import com.example.ExpensiveTracker.dto.BulkExpenseRequest;
+import com.example.ExpensiveTracker.dto.ExpenseFilter;
+import com.example.ExpensiveTracker.dto.ExpensePage;
 import com.example.ExpensiveTracker.dto.ExpenseRequest;
+import com.example.ExpensiveTracker.dto.ExpenseSuggestion;
 import com.example.ExpensiveTracker.model.Expense;
 import com.example.ExpensiveTracker.service.ExpenseService;
 import jakarta.validation.Valid;
@@ -35,6 +39,29 @@ public class ExpenseController {
     @GetMapping
     public List<Expense> getAllExpenses(@AuthenticationPrincipal Long userId) {
         return expenseService.getAllExpenses(userId);
+    }
+
+    /** Filtered, sorted and paged expenses, with the count and total of everything that matches. */
+    @GetMapping("/search")
+    public ExpensePage search(
+            @ModelAttribute ExpenseFilter filter,
+            @RequestParam(defaultValue = "date") String sort,
+            @RequestParam(defaultValue = "desc") String dir,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @AuthenticationPrincipal Long userId) {
+        return expenseService.search(filter, sort, dir, page, size, userId);
+    }
+
+    @GetMapping("/suggestions")
+    public List<ExpenseSuggestion> getSuggestions(@AuthenticationPrincipal Long userId) {
+        return expenseService.getSuggestions(userId);
+    }
+
+    @PostMapping("/bulk")
+    public Map<String, Integer> bulk(@Valid @RequestBody BulkExpenseRequest request,
+                                     @AuthenticationPrincipal Long userId) {
+        return Map.of("affected", expenseService.bulk(request, userId));
     }
 
     @DeleteMapping("/{id}")

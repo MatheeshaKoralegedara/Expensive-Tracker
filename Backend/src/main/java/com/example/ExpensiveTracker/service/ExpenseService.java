@@ -1,33 +1,61 @@
 package com.example.ExpensiveTracker.service;
 
+import com.example.ExpensiveTracker.dto.BulkExpenseRequest;
+import com.example.ExpensiveTracker.dto.ExpenseFilter;
+import com.example.ExpensiveTracker.dto.ExpensePage;
 import com.example.ExpensiveTracker.dto.ExpenseRequest;
+import com.example.ExpensiveTracker.dto.ExpenseSuggestion;
+import com.example.ExpensiveTracker.exception.BadRequestException;
 import com.example.ExpensiveTracker.exception.ResourceNotFoundException;
 import com.example.ExpensiveTracker.model.Expense;
 import com.example.ExpensiveTracker.model.User;
 import com.example.ExpensiveTracker.repository.ExpenseRepository;
+import com.example.ExpensiveTracker.repository.ExpenseSpecs;
 import com.example.ExpensiveTracker.repository.UserRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Root;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class ExpenseService {
 
     /** "This week" and the trend both cover today and the 6 days before it. */
     private static final int WEEK_DAYS = 7;
+    private static final int MAX_PAGE_SIZE = 100;
+    private static final int MAX_SUGGESTIONS = 100;
+    private static final int MAX_TAGS = 10;
+    private static final int MAX_TAG_LENGTH = 30;
+    private static final int MAX_CATEGORY_LENGTH = 50;
+    private static final Set<String> SORTABLE = Set.of("date", "amount", "title", "category");
 
     private final ExpenseRepository expenseRepository;
     private final UserRepository userRepository;
+    private final EntityManager entityManager;
 
-    public ExpenseService(ExpenseRepository expenseRepository, UserRepository userRepository) {
+    public ExpenseService(ExpenseRepository expenseRepository, UserRepository userRepository,
+                          EntityManager entityManager) {
         this.expenseRepository = expenseRepository;
         this.userRepository = userRepository;
+        this.entityManager = entityManager;
     }
 
     @Transactional
@@ -54,6 +82,83 @@ public class ExpenseService {
         Expense existing = findOwned(id, userId);
         apply(request, existing);
         return expenseRepository.save(existing);
+    }
+
+    @Transactional(readOnly = true)
+    public ExpensePage search(ExpenseFilter filter, String sort, String dir, int page, int size, Long userId) {
+        if (!SORTABLE.contains(sort)) {
+            throw new BadRequestException("Cannot sort by that field");
+        }
+        Sort.Direction direction = "asc".equalsIgnoreCase(dir) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        // The id breaks ties, so rows never repeat or go missing between pages.
+        Sort order = Sort.by(direction, sort).and(Sort.by(Sort.Direction.DESC, "id"));
+        int pageSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+
+        Specification<Expense> spec = ExpenseSpecs.matching(filter, userId);
+        Page<Expense> result = expenseRepository.findAll(spec, PageRequest.of(Math.max(page, 0), pageSize, order));
+        return new ExpensePage(result.getContent(), result.getNumber(), result.getSize(),
+                result.getTotalElements(), result.getTotalPages(), sum(spec));
+    }
+
+    private BigDecimal sum(Specification<Expense> spec) {
+        CriteriaBuilder cb = entityManager.getCriteriaBuilder();
+        CriteriaQuery<BigDecimal> query = cb.createQuery(BigDecimal.class);
+        Root<Expense> root = query.from(Expense.class);
+        query.select(cb.sum(root.<BigDecimal>get("amount"))).where(spec.toPredicate(root, query, cb));
+        BigDecimal total = entityManager.createQuery(query).getSingleResult();
+        return total == null ? BigDecimal.ZERO : total;
+    }
+
+    /** Recent distinct titles with the category and payment method each was last saved with. */
+    @Transactional(readOnly = true)
+    public List<ExpenseSuggestion> getSuggestions(Long userId) {
+        Map<String, ExpenseSuggestion> latest = new LinkedHashMap<>();
+        for (Expense e : expenseRepository.findTop200ByUserIdOrderByDateDescIdDesc(userId)) {
+            if (e.getTitle() != null) {
+                latest.putIfAbsent(e.getTitle().toLowerCase(Locale.ROOT),
+                        new ExpenseSuggestion(e.getTitle(), e.getCategory(), e.getPaymentMethod()));
+            }
+        }
+        return latest.values().stream().limit(MAX_SUGGESTIONS).toList();
+    }
+
+    /** Applies one action to several expenses. All of them must belong to the user, or nothing changes. */
+    @Transactional
+    public int bulk(BulkExpenseRequest request, Long userId) {
+        Set<Long> ids = new HashSet<>(request.ids());
+        List<Expense> owned = expenseRepository.findByIdInAndUserId(ids, userId);
+        if (owned.size() != ids.size()) {
+            throw new ResourceNotFoundException("Some of those expenses were not found. Nothing was changed.");
+        }
+        switch (request.action()) {
+            case DELETE -> expenseRepository.deleteAll(owned);
+            case SET_CATEGORY -> setCategory(owned, request.value());
+            case ADD_TAG -> addTag(owned, request.value());
+        }
+        return owned.size();
+    }
+
+    private static void setCategory(List<Expense> expenses, String value) {
+        String category = value == null ? "" : value.trim();
+        if (category.isEmpty() || category.length() > MAX_CATEGORY_LENGTH) {
+            throw new BadRequestException("Choose a category");
+        }
+        expenses.forEach(e -> e.setCategory(category));
+    }
+
+    private static void addTag(List<Expense> expenses, String value) {
+        Set<String> tag = cleanTags(value == null ? null : List.of(value));
+        if (tag.isEmpty() || tag.iterator().next().length() > MAX_TAG_LENGTH) {
+            throw new BadRequestException("Enter a tag of at most " + MAX_TAG_LENGTH + " characters");
+        }
+        // Check them all first, so a refusal leaves every expense as it was.
+        for (Expense e : expenses) {
+            if (e.getTags().size() >= MAX_TAGS && !e.getTags().containsAll(tag)) {
+                throw new BadRequestException("'" + e.getTitle() + "' already has " + MAX_TAGS
+                        + " tags. Nothing was changed.");
+            }
+        }
+        expenses.forEach(e -> e.getTags().addAll(tag));
     }
 
     public List<Expense> getExpensesByCategory(String category, Long userId) {
@@ -107,5 +212,24 @@ public class ExpenseService {
         expense.setAmount(request.amount());
         expense.setCategory(request.category().trim());
         expense.setDate(request.date());
+        expense.setPaymentMethod(request.paymentMethod());
+        expense.setNote(request.note() == null || request.note().isBlank() ? null : request.note().trim());
+        Set<String> tags = cleanTags(request.tags());
+        expense.getTags().retainAll(tags);
+        expense.getTags().addAll(tags);
+    }
+
+    /** "#Family " and "family" are the same tag: trimmed, lower case, without the leading #. */
+    private static Set<String> cleanTags(Collection<String> tags) {
+        Set<String> clean = new LinkedHashSet<>();
+        if (tags != null) {
+            for (String tag : tags) {
+                String value = tag.trim().replaceFirst("^#+", "").trim().toLowerCase(Locale.ROOT);
+                if (!value.isEmpty()) {
+                    clean.add(value);
+                }
+            }
+        }
+        return clean;
     }
 }

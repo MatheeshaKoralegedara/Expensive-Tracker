@@ -2,6 +2,7 @@ import React from "react";
 import { Link, NavLink } from "react-router-dom";
 import spendwiseLogo from "../assets/spendwise-logo.png";
 import Icon from "./Icon";
+import { useQuickAdd } from "./QuickAdd";
 import { currentUser, useSignOut } from "./Sidebar";
 
 /** Top bar shown on phones instead of the sidebar. */
@@ -29,11 +30,13 @@ const linkClass = ({ isActive }) => `bottom-link${isActive ? " active" : ""}`;
 
 /** Bottom navigation for phones, with the add button in the middle. */
 export function BottomNav() {
+  const quickAdd = useQuickAdd();
+
   return (
     <nav className="bottom-nav" aria-label="Main">
       <NavLink to="/dashboard" className={linkClass}><Icon name="dashboard" size={22} />Home</NavLink>
       <NavLink to="/expenses" className={linkClass}><Icon name="list" size={22} />Expenses</NavLink>
-      <NavLink to="/add" className="bottom-add" aria-label="Add expense"><Icon name="plus" size={26} strokeWidth={2.5} /></NavLink>
+      <button className="bottom-add" onClick={quickAdd.open} aria-label="Add expense"><Icon name="plus" size={26} strokeWidth={2.5} /></button>
       <NavLink to="/settings" className={({ isActive }) => `${linkClass({ isActive })} bottom-wide`}><Icon name="settings" size={22} />Settings</NavLink>
     </nav>
   );

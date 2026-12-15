@@ -3,8 +3,11 @@ package com.example.ExpensiveTracker.model;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.BatchSize;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 
 @Entity
@@ -24,6 +27,21 @@ public class Expense {
 
     private String category;
     private LocalDate date;
+
+    /** Cash, Card or Bank transfer; null when not recorded. */
+    @Column(name = "payment_method", length = 20)
+    private String paymentMethod;
+
+    @Column(length = 500)
+    private String note;
+
+    // Batched, so a page of expenses loads its tags in one extra query rather than one each.
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "expense_tag", joinColumns = @JoinColumn(name = "expense_id"))
+    @Column(name = "tag", length = 30)
+    @BatchSize(size = 100)
+    @EqualsAndHashCode.Exclude
+    private Set<String> tags = new LinkedHashSet<>();
 
     // Never serialise the owner: it would expose the password hash and verification token.
     @JsonIgnore
