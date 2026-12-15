@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import Icon from "./Icon";
 
-const ToastContext = createContext({ success: () => {}, error: () => {} });
+const ToastContext = createContext({ success: () => {}, warn: () => {}, error: () => {} });
 
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
@@ -12,11 +12,12 @@ export function ToastProvider({ children }) {
   const show = useCallback((type, message) => {
     const id = nextId.current++;
     setToasts((list) => [...list.slice(-2), { id, type, message }]);
-    setTimeout(() => dismiss(id), type === "error" ? 6000 : 3500);
+    setTimeout(() => dismiss(id), type === "success" ? 3500 : 6000);
   }, [dismiss]);
 
   const api = useMemo(() => ({
     success: (message) => show("success", message),
+    warn: (message) => show("warn", message),
     error: (message) => show("error", message),
   }), [show]);
 
@@ -26,7 +27,7 @@ export function ToastProvider({ children }) {
       <div className="toast-stack" role="status" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className={`toast ${t.type}`}>
-            <Icon name={t.type === "error" ? "alert" : "check"} />
+            <Icon name={t.type === "success" ? "check" : "alert"} />
             <span>{t.message}</span>
             <button className="btn-ghost btn-icon" onClick={() => dismiss(t.id)} aria-label="Dismiss">
               <Icon name="close" size={16} />

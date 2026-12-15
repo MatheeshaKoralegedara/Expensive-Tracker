@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import api from "../api";
 import ExpenseList from "../components/ExpenseList";
 import ExpenseForm from "../components/ExpenseForm";
@@ -14,7 +15,6 @@ import { useDialog } from "../lib/useDialog";
 const PAGE_SIZE = 20;
 const TYPING_DELAY_MS = 300;
 const NO_FILTERS = { q: "", category: "", paymentMethod: "", from: "", to: "", min: "", max: "" };
-const START = { filters: NO_FILTERS, sort: { field: "date", dir: "desc" }, page: 0 };
 const NONE = new Set();
 
 const SORT_OPTIONS = [
@@ -24,6 +24,13 @@ const SORT_OPTIONS = [
   ["amount-asc", "Lowest amount"],
   ["title-asc", "Title A–Z"],
 ];
+
+/** Other pages can link here with filters in the address: /expenses?category=Food&from=2026-12-01 */
+function startFrom(search) {
+  const asked = new URLSearchParams(search);
+  const filters = Object.fromEntries(Object.keys(NO_FILTERS).map((key) => [key, asked.get(key) || ""]));
+  return { filters, sort: { field: "date", dir: "desc" }, page: 0 };
+}
 
 function toParams({ filters, sort, page }) {
   const set = Object.fromEntries(Object.entries(filters).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
@@ -75,8 +82,8 @@ function BulkBar({ items, busy, onCategory, onTag, onDelete, onClear }) {
   );
 }
 
-function ExpensesPage() {
-  const [query, setQuery] = useState(START);
+function Expenses({ search }) {
+  const [query, setQuery] = useState(() => startFrom(search));
   const [result, setResult] = useState(null);
   const [status, setStatus] = useState({ loading: true, error: "" });
   const [reloads, setReloads] = useState(0);
@@ -184,6 +191,7 @@ function ExpensesPage() {
             <select id="f-category" className="input-field" value={filters.category} onChange={setFilter("category")}>
               <option value="">All categories</option>
               {CATEGORY_NAMES.map((c) => <option key={c} value={c}>{c}</option>)}
+              {filters.category && !CATEGORY_NAMES.includes(filters.category) && <option value={filters.category}>{filters.category}</option>}
             </select>
           </div>
           <div className="field">
@@ -310,6 +318,12 @@ function ExpensesPage() {
       )}
     </div>
   );
+}
+
+/** The key starts the page again when a link with other filters is opened. */
+function ExpensesPage() {
+  const { search } = useLocation();
+  return <Expenses key={search} search={search} />;
 }
 
 export default ExpensesPage;

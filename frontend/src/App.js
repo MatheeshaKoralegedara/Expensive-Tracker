@@ -11,6 +11,7 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import DashboardPage from "./pages/DashboardPage";
 import ExpensesPage from "./pages/ExpensesPage";
 import AddExpensePage from "./pages/AddExpensePage";
+import BudgetsPage from "./pages/BudgetsPage";
 import SettingsPage from "./pages/SettingsPage";
 import { ToastProvider } from "./components/Toast";
 
@@ -34,6 +35,7 @@ function App() {
         <Route path="/dashboard" element={<ProtectedAppPage><DashboardPage /></ProtectedAppPage>} />
         <Route path="/expenses" element={<ProtectedAppPage><ExpensesPage /></ProtectedAppPage>} />
         <Route path="/add" element={<ProtectedAppPage><AddExpensePage /></ProtectedAppPage>} />
+        <Route path="/budgets" element={<ProtectedAppPage><BudgetsPage /></ProtectedAppPage>} />
         <Route path="/settings" element={<ProtectedAppPage><SettingsPage /></ProtectedAppPage>} />
       </Routes>
     </ToastProvider>

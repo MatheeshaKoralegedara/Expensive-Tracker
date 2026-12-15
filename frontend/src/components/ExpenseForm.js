@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import api from "../api";
 import { CATEGORIES } from "../lib/categories";
 import { PAYMENT_METHODS } from "../lib/payments";
+import { budgetWarnings } from "../lib/budgets";
 import { errorMessage, todayIso, yesterdayIso } from "../lib/format";
 import { useToast } from "./Toast";
 import Icon from "./Icon";
@@ -123,6 +124,8 @@ function ExpenseForm({ expense, onSaved, onCancel, allowAnother = false }) {
             ...list.filter((s) => s.title.toLowerCase() !== payload.title.toLowerCase()),
           ]);
           amountRef.current?.focus();
+          // The expense is already saved, so a failed budget check stays quiet.
+          budgetWarnings(payload).then((list) => list.forEach((message) => toast.warn(message))).catch(() => {});
         }
         onSaved?.(res.data, another);
       })

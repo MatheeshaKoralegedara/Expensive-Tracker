@@ -32,4 +32,19 @@ public interface ExpenseRepository extends JpaRepository<Expense, Long>, JpaSpec
 
     @Query("select e.category, sum(e.amount) from Expense e where e.user.id = :userId group by e.category")
     List<Object[]> sumByCategory(@Param("userId") Long userId);
+
+    long countByUserIdAndDateBetween(Long userId, LocalDate start, LocalDate end);
+    List<Expense> findTop5ByUserIdAndDateBetweenOrderByDateDescIdDesc(Long userId, LocalDate start, LocalDate end);
+
+    @Query("select e.date, sum(e.amount) from Expense e "
+            + "where e.user.id = :userId and e.date between :start and :end group by e.date")
+    List<Object[]> sumByDay(@Param("userId") Long userId,
+                            @Param("start") LocalDate start,
+                            @Param("end") LocalDate end);
+
+    @Query("select e.category, sum(e.amount) from Expense e "
+            + "where e.user.id = :userId and e.date between :start and :end group by e.category")
+    List<Object[]> sumByCategoryBetween(@Param("userId") Long userId,
+                                        @Param("start") LocalDate start,
+                                        @Param("end") LocalDate end);
 }

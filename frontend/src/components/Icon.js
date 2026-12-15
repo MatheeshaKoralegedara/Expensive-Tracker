@@ -22,6 +22,8 @@ const PATHS = {
   edit: <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />,
   trash: <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" />,
   close: <path d="M18 6L6 18M6 6l12 12" />,
+  left: <path d="M15 18l-6-6 6-6" />,
+  right: <path d="M9 18l6-6-6-6" />,
   check: <path d="M20 6L9 17l-5-5" />,
   alert: (
     <>
