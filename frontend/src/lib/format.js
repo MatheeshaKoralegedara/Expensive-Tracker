@@ -46,9 +46,32 @@ export function formatDay(iso) {
   return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
 }
 
-/** Short weekday label for charts: "Mon". */
-export function formatWeekday(iso) {
-  return parseIso(iso).toLocaleDateString("en-GB", { weekday: "short" });
+/** "2026-12-15" -> "2026-12" */
+export function monthOf(iso) {
+  return String(iso).slice(0, 7);
+}
+
+export function shiftMonth(month, by) {
+  const date = parseIso(month);
+  date.setMonth(date.getMonth() + by);
+  return monthOf(toIsoDate(date));
+}
+
+/** First and last day of a month, as ISO dates. */
+export function monthRange(month) {
+  const first = parseIso(month);
+  return { from: toIsoDate(first), to: toIsoDate(new Date(first.getFullYear(), first.getMonth() + 1, 0)) };
+}
+
+/** "December 2026" */
+export function formatMonth(month) {
+  return parseIso(month).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+}
+
+/** "1–15 Nov", or "1 Nov" for a single day. Both dates must be in the same month. */
+export function formatRange(from, to) {
+  const label = parseIso(to).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return from === to ? label : `${parseIso(from).getDate()}–${label}`;
 }
 
 export function greeting(date = new Date()) {

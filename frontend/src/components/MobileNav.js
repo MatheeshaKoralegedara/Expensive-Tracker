@@ -37,7 +37,8 @@ export function BottomNav() {
       <NavLink to="/dashboard" className={linkClass}><Icon name="dashboard" size={22} />Home</NavLink>
       <NavLink to="/expenses" className={linkClass}><Icon name="list" size={22} />Expenses</NavLink>
       <button className="bottom-add" onClick={quickAdd.open} aria-label="Add expense"><Icon name="plus" size={26} strokeWidth={2.5} /></button>
-      <NavLink to="/settings" className={({ isActive }) => `${linkClass({ isActive })} bottom-wide`}><Icon name="settings" size={22} />Settings</NavLink>
+      <NavLink to="/budgets" className={linkClass}><Icon name="wallet" size={22} />Budgets</NavLink>
+      <NavLink to="/settings" className={linkClass}><Icon name="settings" size={22} />Settings</NavLink>
     </nav>
   );
 }

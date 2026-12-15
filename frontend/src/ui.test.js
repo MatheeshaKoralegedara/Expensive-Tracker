@@ -7,8 +7,10 @@ import { ToastProvider } from "./components/Toast";
 import ExpenseForm from "./components/ExpenseForm";
 import ExpensesPage from "./pages/ExpensesPage";
 import Dashboard from "./components/Dashboard";
+import BudgetsPage from "./pages/BudgetsPage";
 import AppShell from "./components/AppShell";
-import { formatCurrency, formatDay, todayIso, yesterdayIso } from "./lib/format";
+import { budgetWarnings } from "./lib/budgets";
+import { formatCurrency, formatDay, monthOf, monthRange, shiftMonth, todayIso, yesterdayIso } from "./lib/format";
 
 jest.mock("./api", () => ({
   __esModule: true,
@@ -28,6 +30,15 @@ const EXPENSES = [
   { id: 3, title: "Bus pass", amount: 1200, category: "Transportation", date: "2026-12-05", paymentMethod: null, note: null, tags: [] },
   { id: 1, title: "Rent", amount: 50000, category: "Bills", date: "2026-12-01", paymentMethod: null, note: null, tags: [] },
 ];
+
+const SUMMARY = {
+  month: monthOf(todayIso()), total: 1000, count: 2, limit: 5000, averagePerDay: 66.67,
+  comparison: { current: 1000, previous: 1250, previousFrom: "2026-11-01", previousTo: "2026-11-15" },
+  daily: [{ date: todayIso(), amount: 1000 }],
+  categories: [{ name: "Food", spent: 900, limit: 800 }, { name: "Bills", spent: 100, limit: 1000 }],
+  week: null,
+  recent: [{ id: 1, title: "Keells", amount: 900, category: "Food", date: todayIso() }],
+};
 
 function pageOf(items, extra = {}) {
   return {
@@ -155,6 +166,13 @@ describe("ExpensesPage", () => {
     await waitFor(() => expect(searches().pop()).toMatchObject({ q: "cof", sort: "amount", dir: "desc" }));
   });
 
+  test("starts with the filters in the address", async () => {
+    renderWithApp(<ExpensesPage />, "/expenses?category=Food&from=2026-12-01&to=2026-12-31");
+    await screen.findAllByText("Coffee");
+    expect(searches()).toEqual([{ category: "Food", from: "2026-12-01", to: "2026-12-31", sort: "date", dir: "desc", page: 0, size: 20 }]);
+    expect(screen.getByLabelText("Category").value).toBe("Food");
+  });
+
   test("changes the category of the selected expenses", async () => {
     api.post.mockResolvedValue({ data: { affected: 2 } });
     renderWithApp(<ExpensesPage />);
@@ -247,23 +265,84 @@ describe("Quick add", () => {
 });
 
 describe("Dashboard", () => {
-  test("shows totals, budget left and top category", async () => {
-    mockGet({
-      "/expenses/total": 1000.35,
-      "/expenses/weekly-summary": 250,
-      "/expenses/category-summary": { Food: 800.35, Bills: 200 },
-      "/expenses/weekly-trend": { [todayIso()]: 250 },
-      "/expenses/search": pageOf([{ id: 1, title: "Keells", amount: 800.35, category: "Food", date: todayIso() }], { totalItems: 10 }),
-      "/users/me": { weeklyBudget: 1000 },
-    });
+  const month = monthOf(todayIso());
+  const lastMonth = shiftMonth(month, -1);
+  const { from, to } = monthRange(month);
+
+  test("shows the month, the comparison and the budgets", async () => {
+    mockGet({ "/summary": SUMMARY });
     renderWithApp(<Dashboard />);
 
-    expect((await screen.findAllByText("Rs. 1,000.35")).length).toBeGreaterThan(0);
-    expect(screen.getByText("10 expenses tracked")).toBeTruthy();
-    expect(screen.getByText("Rs. 100.04")).toBeTruthy(); // average over all 10, not the 1 shown
-    expect(screen.getByText("Rs. 750.00 left")).toBeTruthy();
-    expect(screen.getByText("25% of weekly budget")).toBeTruthy();
+    expect((await screen.findAllByText("Rs. 1,000.00")).length).toBeGreaterThan(0);
+    expect(api.get).toHaveBeenCalledWith("/summary", { params: { month, today: todayIso() } });
+    expect(screen.getByText("less than 1–15 Nov (20%)")).toBeTruthy();
+    expect(screen.getByText("Rs. 4,000.00 left")).toBeTruthy();
+    expect(screen.getByText("Rs. 100.00 over")).toBeTruthy();
+    expect(screen.getByText("112% used")).toBeTruthy();
+    expect(screen.queryByText("10% used")).toBeNull(); // Bills is fine, so it is not listed
     expect(screen.getByText("Keells")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^Food/ }).getAttribute("href"))
+      .toBe(`/expenses?category=Food&from=${from}&to=${to}`);
+  });
+
+  test("switches month, but not past the current one", async () => {
+    mockGet({ "/summary": SUMMARY });
+    renderWithApp(<Dashboard />);
+    await screen.findByText("Keells");
+    expect(screen.getByRole("button", { name: "Next month" }).disabled).toBe(true);
+
+    mockGet({ "/summary": { ...SUMMARY, month: lastMonth, week: null } });
+    userEvent.click(screen.getByRole("button", { name: "Previous month" }));
+    expect(await screen.findByText("Compared with your current limits")).toBeTruthy();
+    expect(api.get.mock.calls.pop()[1].params.month).toBe(lastMonth);
+    expect(screen.getByRole("button", { name: "Next month" }).disabled).toBe(false);
+  });
+
+  test("invites you to set a budget when there is none", async () => {
+    mockGet({ "/summary": { ...SUMMARY, limit: null, categories: [], recent: [], total: 0, count: 0, comparison: { ...SUMMARY.comparison, current: 0, previous: 0 } } });
+    renderWithApp(<Dashboard />);
+    expect((await screen.findByRole("link", { name: "Set budget" })).getAttribute("href")).toBe("/budgets");
+    expect(screen.getByText("Nothing recorded for 1–15 Nov")).toBeTruthy();
+  });
+});
+
+describe("Budgets", () => {
+  test("shows the limits, checks the amounts and saves them", async () => {
+    api.put.mockResolvedValue({ data: "" });
+    mockGet({ "/summary": SUMMARY });
+    renderWithApp(<BudgetsPage />);
+
+    const food = await screen.findByLabelText("Monthly limit (Rs.) for Food");
+    expect(food.value).toBe("800");
+    userEvent.clear(food);
+    userEvent.type(food, "abc");
+    userEvent.click(screen.getByRole("button", { name: "Save budgets" }));
+    expect(screen.getByText(/Enter an amount like/)).toBeTruthy();
+    expect(api.put).not.toHaveBeenCalled();
+
+    userEvent.clear(food);
+    userEvent.type(food, "12,500.50");
+    expect(screen.getByText(/more than your limit for all spending/)).toBeTruthy();
+    userEvent.click(screen.getByRole("button", { name: "Save budgets" }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/budgets", {
+      overall: 5000,
+      categories: { Food: 12500.5, Transportation: null, Bills: 1000, Entertainment: null, Health: null, Other: null },
+    }));
+    expect(await screen.findByText("Budgets saved")).toBeTruthy();
+  });
+
+  test("warns only when an expense passes 80% or 100%", async () => {
+    const at = (spent, limit) => mockGet({ "/summary": { total: spent, limit: null, categories: [{ name: "Food", spent, limit }] } });
+    const added = { amount: 100, category: "Food", date: todayIso() };
+    at(850, 1000);
+    expect(await budgetWarnings(added)).toEqual(["Food is at 85% of its monthly limit"]);
+    at(950, 1000);
+    expect(await budgetWarnings(added)).toEqual([]);
+    at(1000, 1000);
+    expect(await budgetWarnings(added)).toEqual(["Food has reached its monthly limit"]);
+    at(1050, 1000);
+    expect(await budgetWarnings(added)).toEqual(["Food is Rs. 50.00 over its monthly limit"]);
+    expect(await budgetWarnings({ ...added, date: "2020-01-01" })).toEqual([]);
   });
 });
 

@@ -7,6 +7,7 @@ import { useQuickAdd } from "./QuickAdd";
 export const NAV_ITEMS = [
   { path: "/dashboard", icon: "dashboard", label: "Dashboard" },
   { path: "/expenses", icon: "list", label: "Expenses" },
+  { path: "/budgets", icon: "wallet", label: "Budgets" },
   { path: "/settings", icon: "settings", label: "Settings" },
 ];
 
