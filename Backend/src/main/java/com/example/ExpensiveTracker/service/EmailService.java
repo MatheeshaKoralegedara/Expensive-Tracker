@@ -52,10 +52,10 @@ public class EmailService {
     /**
      * Send email verification email
      */
-    public void sendVerificationEmail(String toEmail, String firstName, String verificationToken) {
+    public void sendVerificationEmail(String toEmail, String firstName, String verificationToken, String code) {
         String link = frontendUrl + "/verify-email?token=" + verificationToken;
-        send(toEmail, "Verify Your SpendWise Account Email",
-            buildVerificationEmailHtml(HtmlUtils.htmlEscape(firstName), link));
+        send(toEmail, "Your SpendWise verification code",
+            buildVerificationEmailHtml(HtmlUtils.htmlEscape(firstName), link, code));
     }
 
     /**
@@ -118,7 +118,7 @@ public class EmailService {
     /**
      * Build HTML content for verification email
      */
-    private String buildVerificationEmailHtml(String firstName, String verificationLink) {
+    private String buildVerificationEmailHtml(String firstName, String verificationLink, String code) {
         return "<!DOCTYPE html>" +
             "<html>" +
             "<head>" +
@@ -141,14 +141,16 @@ public class EmailService {
             "        <div class='content'>" +
             "            <p>Hi <strong>" + firstName + "</strong>,</p>" +
             "            <p>Welcome to SpendWise! We're excited to have you on board.</p>" +
-            "            <p>To get started and secure your account, please verify your email address by clicking the button below:</p>" +
+            "            <p>Enter this code in SpendWise to verify your email address:</p>" +
+            "            <p style='text-align: center; margin: 20px 0; padding: 16px; background: #fff; border: 1px solid #ddd; border-radius: 8px; font-size: 32px; font-weight: bold; letter-spacing: 8px; font-family: Consolas, monospace;'>" + code + "</p>" +
+            "            <p>Or verify with one click:</p>" +
             "            <div style='text-align: center;'>" +
             "                <a href='" + verificationLink + "' class='button'>Verify Email Address</a>" +
             "            </div>" +
             "            <p>Or copy and paste this link in your browser:</p>" +
             "            <p style='word-break: break-all; background: #fff; padding: 10px; border: 1px solid #ddd; border-radius: 5px; font-size: 12px;'>" + verificationLink + "</p>" +
             "            <div class='warning'>" +
-            "                <strong>Important:</strong> This link will expire in 24 hours. If you didn't create this account, please ignore this email." +
+            "                <strong>Important:</strong> The code works for 15 minutes and the link for 24 hours. Never share them with anyone. If you didn't create this account, please ignore this email." +
             "            </div>" +
             "            <p>If you have any questions, feel free to reach out to our support team.</p>" +
             "            <p>Best regards,<br>The SpendWise Team</p>" +

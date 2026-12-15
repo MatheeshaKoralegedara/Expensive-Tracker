@@ -221,4 +221,89 @@ class EmailVerificationApiTests {
         assertThat(SENT).isEmpty();
         postJson("resend-verification", "{\"email\":\"not-an-email\"}").andExpect(status().isUnprocessableEntity());
     }
+
+    // ---- 6-digit code ---------------------------------------------------
+
+    private String lastCode() throws Exception {
+        String html = json.readTree(SENT.get(SENT.size() - 1)).get("htmlContent").asText();
+        var match = java.util.regex.Pattern.compile(">([0-9]{6})</p>").matcher(html);
+        assertThat(match.find()).isTrue();
+        return match.group(1);
+    }
+
+    private static String otherThan(String code) {
+        return code.equals("111111") ? "222222" : "111111";
+    }
+
+    private ResultActions verifyCode(String code) throws Exception {
+        return postJson("verify-code", "{\"email\":\"Newbie@example.com\",\"code\":\"" + code + "\"}");
+    }
+
+    @Test
+    void codeFromTheEmailVerifiesOnceAndIsStoredHashed() throws Exception {
+        register();
+        String code = lastCode();
+        assertThat(user().getVerificationCodeHash()).startsWith("$2").doesNotContain(code);
+        String token = user().getEmailVerificationToken();
+
+        verifyCode(otherThan(code)).andExpect(status().isBadRequest());
+        verifyCode("12ab").andExpect(status().isUnprocessableEntity());
+        verifyCode(code).andExpect(status().isOk());
+        login().andExpect(status().isOk());
+        verifyCode(code).andExpect(status().isBadRequest());
+        verify(token).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void codeExpiresAfter15MinutesButTheLinkStillWorks() throws Exception {
+        register();
+        lastSent(LocalDateTime.now().minusMinutes(16));
+        verifyCode(lastCode()).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("This code has expired. Ask for a new one."));
+        verify(user().getEmailVerificationToken()).andExpect(status().isOk());
+    }
+
+    @Test
+    void fiveWrongTriesBlockTheCodeUntilANewOneIsSent() throws Exception {
+        register();
+        String first = lastCode();
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        try {
+            List<Future<String>> results = new ArrayList<>();
+            for (int i = 0; i < 12; i++) {
+                results.add(pool.submit(() -> verifyCode(otherThan(first)).andReturn().getResponse().getContentAsString()));
+            }
+            int compared = 0;
+            for (Future<String> result : results) {
+                if (result.get().contains("isn't right")) compared++;
+            }
+            assertThat(compared).isEqualTo(5);
+        } finally {
+            pool.shutdown();
+        }
+        verifyCode(first).andExpect(status().isBadRequest());
+
+        lastSent(LocalDateTime.now().minusMinutes(2));
+        resend().andExpect(status().isOk());
+        String second = lastCode();
+        if (!second.equals(first)) verifyCode(first).andExpect(status().isBadRequest());
+        verifyCode(second).andExpect(status().isOk());
+    }
+
+    @Test
+    void failedResendKeepsTheEarlierCode() throws Exception {
+        register();
+        lastSent(LocalDateTime.now().minusMinutes(2));
+        answer = 500;
+        resend().andExpect(status().isServiceUnavailable());
+        verifyCode(lastCode()).andExpect(status().isOk());
+    }
+
+    @Test
+    void unknownEmailGetsTheSameAnswerAsAWrongCode() throws Exception {
+        register();
+        String wrong = json.readTree(verifyCode(otherThan(lastCode())).andReturn().getResponse().getContentAsString()).get("message").asText();
+        postJson("verify-code", "{\"email\":\"nobody@example.com\",\"code\":\"123456\"}")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(wrong));
+    }
 }

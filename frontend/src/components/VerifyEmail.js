@@ -62,7 +62,7 @@ function VerifyEmail() {
             <div className="status-icon bad"><Icon name="close" size={30} strokeWidth={2.5} /></div>
             <h1>Couldn't verify</h1>
             <p className="lead">{message}</p>
-            <ResendVerification className="btn-primary" />
+            <ResendVerification />
             <p className="auth-foot">Already verified? <Link to="/" className="link-btn">Sign in</Link></p>
           </>
         )}

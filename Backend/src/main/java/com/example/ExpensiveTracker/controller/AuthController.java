@@ -6,6 +6,7 @@ import com.example.ExpensiveTracker.security.JwtService;
 import com.example.ExpensiveTracker.dto.RegistrationRequest;
 import com.example.ExpensiveTracker.dto.RegistrationResponse;
 import com.example.ExpensiveTracker.dto.ResendVerificationRequest;
+import com.example.ExpensiveTracker.dto.VerifyCodeRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -64,6 +65,15 @@ public class AuthController {
         response.put("message", "Email verified successfully!");
         
         return ResponseEntity.ok(response);
+    }
+
+    /**
+     * Verify email with the 6-digit code
+     */
+    @PostMapping("/verify-code")
+    public Map<String, String> verifyCode(@Valid @RequestBody VerifyCodeRequest request) {
+        userService.verifyCode(request.email(), request.code());
+        return Map.of("message", "Email verified successfully!");
     }
 
     /**

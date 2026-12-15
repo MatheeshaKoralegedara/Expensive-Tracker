@@ -14,6 +14,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Locale;
@@ -27,6 +28,9 @@ public class UserService {
 
     /** The verification email promises this. */
     private static final Duration LINK_LIFETIME = Duration.ofHours(24);
+    private static final Duration CODE_LIFETIME = Duration.ofMinutes(15);
+    private static final int CODE_TRIES = 5;
+    private static final SecureRandom RANDOM = new SecureRandom();
     private static final Duration RESEND_WAIT = Duration.ofMinutes(1);
 
     @Autowired
@@ -95,13 +99,16 @@ public class UserService {
         user.setIsEmailVerified(false); // Will be set to true after email verification
 
         user.setVerificationSentAt(LocalDateTime.now());
+        String code = generateCode();
+        user.setVerificationCodeHash(passwordEncoder.encode(code));
+        user.setVerificationCodeAttempts(0);
 
         User savedUser = userRepository.save(user);
 
         // The account stays even if the email fails: the user can ask for another one.
         boolean sent = true;
         try {
-            emailService.sendVerificationEmail(savedUser.getEmail(), savedUser.getFirstName(), savedUser.getEmailVerificationToken());
+            emailService.sendVerificationEmail(savedUser.getEmail(), savedUser.getFirstName(), savedUser.getEmailVerificationToken(), code);
         } catch (EmailDeliveryException e) {
             sent = false;
             userRepository.setVerificationSentAt(savedUser.getId(), null); // allow a retry at once
@@ -125,16 +132,18 @@ public class UserService {
         // Keep a link that still works, so an earlier email that arrives late is good too.
         String token = user.getEmailVerificationToken() == null || isLinkExpired(user)
             ? generateVerificationToken() : user.getEmailVerificationToken();
-        LocalDateTime previous = user.getVerificationSentAt();
+        String code = generateCode();
         LocalDateTime now = LocalDateTime.now();
 
-        if (userRepository.claimVerificationEmail(user.getId(), token, now, now.minus(RESEND_WAIT)) == 0) {
+        if (userRepository.claimVerificationEmail(user.getId(), token, passwordEncoder.encode(code),
+                now, now.minus(RESEND_WAIT)) == 0) {
             throw new TooManyRequestsException("We just sent you an email. Please wait a minute before asking for another.");
         }
         try {
-            emailService.sendVerificationEmail(user.getEmail(), user.getFirstName(), token);
+            emailService.sendVerificationEmail(user.getEmail(), user.getFirstName(), token, code);
         } catch (EmailDeliveryException e) {
-            userRepository.setVerificationSentAt(user.getId(), previous);
+            userRepository.restoreVerificationCode(user.getId(), user.getVerificationSentAt(),
+                user.getVerificationCodeHash(), user.getVerificationCodeAttempts());
             throw e;
         }
     }
@@ -174,9 +183,40 @@ public class UserService {
         if (isLinkExpired(user)) {
             throw new BadRequestException("This link has expired. Ask for a new one below.");
         }
+        markVerified(user);
+    }
 
+    /**
+     * Verify user email with the 6-digit code from the email
+     */
+    public void verifyCode(String email, String code) {
+        User user = userRepository.findByEmail(email.trim().toLowerCase(Locale.ROOT)).orElse(null);
+        // Same answer as a wrong code, so this doesn't tell who has an account.
+        if (user == null || user.getIsEmailVerified() || user.getVerificationCodeHash() == null) {
+            throw wrongCode();
+        }
+        if (user.getVerificationSentAt() == null
+                || user.getVerificationSentAt().plus(CODE_LIFETIME).isBefore(LocalDateTime.now())) {
+            throw new BadRequestException("This code has expired. Ask for a new one.");
+        }
+        if (userRepository.useCodeAttempt(user.getId(), CODE_TRIES) == 0) {
+            throw new BadRequestException("Too many wrong tries. Ask for a new code.");
+        }
+        if (!passwordEncoder.matches(code, user.getVerificationCodeHash())) {
+            throw wrongCode();
+        }
+        markVerified(user);
+    }
+
+    private static BadRequestException wrongCode() {
+        return new BadRequestException("That code isn't right. Check the latest email and try again.");
+    }
+
+    private void markVerified(User user) {
         user.setIsEmailVerified(true);
         user.setEmailVerificationToken(null);
+        user.setVerificationCodeHash(null);
+        user.setVerificationCodeAttempts(null);
         User updatedUser = userRepository.save(user);
 
         // Send welcome email
@@ -219,6 +259,10 @@ public class UserService {
      */
     private boolean isValidEmail(String email) {
         return emailPattern.matcher(email).matches();
+    }
+
+    private static String generateCode() {
+        return String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000));
     }
 
     /**
