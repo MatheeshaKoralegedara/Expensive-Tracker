@@ -12,6 +12,7 @@ import DashboardPage from "./pages/DashboardPage";
 import ExpensesPage from "./pages/ExpensesPage";
 import AddExpensePage from "./pages/AddExpensePage";
 import SettingsPage from "./pages/SettingsPage";
+import { ToastProvider } from "./components/Toast";
 
 function ProtectedAppPage({ children }) {
   return (
@@ -23,17 +24,19 @@ function ProtectedAppPage({ children }) {
 
 function App() {
   return (
-    <Routes>
-      <Route path="/" element={<Login />} />
-      <Route path="/register" element={<Register />} />
-      <Route path="/verify-email" element={<VerifyEmail />} />
-      <Route path="/welcome" element={<Welcome />} />
-      <Route path="/goodbye" element={<Goodbye />} />
-      <Route path="/dashboard" element={<ProtectedAppPage><DashboardPage /></ProtectedAppPage>} />
-      <Route path="/expenses" element={<ProtectedAppPage><ExpensesPage /></ProtectedAppPage>} />
-      <Route path="/add" element={<ProtectedAppPage><AddExpensePage /></ProtectedAppPage>} />
-      <Route path="/settings" element={<ProtectedAppPage><SettingsPage /></ProtectedAppPage>} />
-    </Routes>
+    <ToastProvider>
+      <Routes>
+        <Route path="/" element={<Login />} />
+        <Route path="/register" element={<Register />} />
+        <Route path="/verify-email" element={<VerifyEmail />} />
+        <Route path="/welcome" element={<Welcome />} />
+        <Route path="/goodbye" element={<Goodbye />} />
+        <Route path="/dashboard" element={<ProtectedAppPage><DashboardPage /></ProtectedAppPage>} />
+        <Route path="/expenses" element={<ProtectedAppPage><ExpensesPage /></ProtectedAppPage>} />
+        <Route path="/add" element={<ProtectedAppPage><AddExpensePage /></ProtectedAppPage>} />
+        <Route path="/settings" element={<ProtectedAppPage><SettingsPage /></ProtectedAppPage>} />
+      </Routes>
+    </ToastProvider>
   );
 }
 
