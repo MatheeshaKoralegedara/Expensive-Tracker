@@ -1,64 +1,64 @@
 import React from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, useNavigate } from "react-router-dom";
 import spendwiseLogo from "../assets/spendwise-logo.png";
+import Icon from "./Icon";
 
-const navItems = [
-  { path: "/dashboard", icon: "D", label: "Dashboard" },
-  { path: "/expenses", icon: "E", label: "Expenses" },
-  { path: "/add", icon: "+", label: "Add Expense" },
-  { path: "/settings", icon: "S", label: "Settings" },
+export const NAV_ITEMS = [
+  { path: "/dashboard", icon: "dashboard", label: "Dashboard" },
+  { path: "/expenses", icon: "list", label: "Expenses" },
+  { path: "/add", icon: "plus", label: "Add expense" },
+  { path: "/settings", icon: "settings", label: "Settings" },
 ];
 
-function Sidebar() {
+export function useSignOut() {
   const navigate = useNavigate();
-  const location = useLocation();
-  const username = localStorage.getItem("username") || "User";
-  const initial = username.charAt(0).toUpperCase();
-
-  const handleLogout = () => {
+  return () => {
     localStorage.clear();
     navigate("/goodbye");
   };
+}
+
+export function currentUser() {
+  const username = localStorage.getItem("username") || "User";
+  const firstName = localStorage.getItem("firstName");
+  return {
+    username,
+    displayName: firstName && firstName !== "undefined" ? firstName : username,
+    initial: username.charAt(0).toUpperCase(),
+  };
+}
+
+function Sidebar() {
+  const signOut = useSignOut();
+  const user = currentUser();
 
   return (
     <aside className="sidebar">
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 36, paddingLeft: 4 }}>
-        <div className="brand-mark">
-          <img src={spendwiseLogo} alt="SpendWise logo" />
-        </div>
-        <span style={{ fontFamily: "Syne, sans-serif", fontWeight: 800, fontSize: 16, color: "var(--text)" }}>
-          SpendWise
-        </span>
-      </div>
+      <Link to="/dashboard" className="brand">
+        <span className="brand-mark" style={{ backgroundImage: `url(${spendwiseLogo})` }} aria-hidden="true" />
+        <span>SpendWise</span>
+      </Link>
 
-      <div className="user-chip">
-        <div className="avatar">{initial}</div>
-        <div style={{ overflow: "hidden" }}>
-          <p style={{ margin: 0, fontWeight: 600, fontSize: 14, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {username}
-          </p>
-          <p style={{ margin: 0, fontSize: 11, color: "var(--text-muted)" }}>Workspace owner</p>
-        </div>
-      </div>
-
-      <nav style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
-        <p style={{ fontSize: 11, fontWeight: 600, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 8, paddingLeft: 4 }}>
-          Menu
-        </p>
-        {navItems.map(({ path, icon, label }) => (
-          <button
-            key={path}
-            onClick={() => navigate(path)}
-            className={`nav-item ${location.pathname === path ? "active" : ""}`}
-          >
-            <span className="nav-icon">{icon}</span>
+      <nav aria-label="Main" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {NAV_ITEMS.map(({ path, icon, label }) => (
+          <NavLink key={path} to={path} className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}>
+            <Icon name={icon} />
             {label}
-          </button>
+          </NavLink>
         ))}
       </nav>
 
-      <button onClick={handleLogout} className="logout-button">
-        <span className="nav-icon">X</span>
+      <div className="sidebar-spacer" />
+
+      <div className="user-chip">
+        <div className="avatar" aria-hidden="true">{user.initial}</div>
+        <div style={{ minWidth: 0 }}>
+          <div className="name">{user.displayName}</div>
+          <div style={{ fontSize: 12, color: "var(--text-muted)" }}>@{user.username}</div>
+        </div>
+      </div>
+      <button className="btn-ghost" onClick={signOut}>
+        <Icon name="logout" />
         Sign out
       </button>
     </aside>

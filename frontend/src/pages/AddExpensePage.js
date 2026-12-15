@@ -1,17 +1,20 @@
-import React, { useState } from "react";
+import React from "react";
+import { Link } from "react-router-dom";
 import ExpenseForm from "../components/ExpenseForm";
 
 function AddExpensePage() {
-
-  const [refresh, setRefresh] = useState(false);
-
-  const handleRefresh = () => setRefresh(!refresh);
-
   return (
-    <div>
-      <h1 className="text-3xl font-bold mb-6">Add Expense</h1>
-
-      <ExpenseForm onAdd={handleRefresh} />
+    <div className="fade-in" style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 560 }}>
+      <div className="page-header">
+        <div>
+          <h1>Add expense</h1>
+          <p className="page-sub">The form stays open so you can add several in a row.</p>
+        </div>
+      </div>
+      <section className="card" style={{ padding: 24 }}>
+        <ExpenseForm />
+      </section>
+      <Link to="/expenses" className="link-btn">See all expenses</Link>
     </div>
   );
 }

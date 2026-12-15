@@ -1,8 +1,8 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api from "../api";
-import spendwiseLogo from "../assets/spendwise-logo.png";
-import Footer from "./Footer";
+import AuthLayout from "./AuthLayout";
+import { errorMessage } from "../lib/format";
 
 function Login() {
   const [username, setUsername] = useState("");
@@ -15,102 +15,73 @@ function Login() {
     event.preventDefault();
 
     if (!username.trim() || !password.trim()) {
-      setError("Please enter both username and password");
+      setError("Enter your username and password.");
       return;
     }
 
     setLoading(true);
     setError("");
 
-    api.post("/auth/login", { username, password })
+    api.post("/auth/login", { username: username.trim(), password })
       .then((res) => {
+        const user = res.data.user;
         localStorage.setItem("token", res.data.token);
-        localStorage.setItem("userId", res.data.user.id);
-        localStorage.setItem("username", res.data.user.username);
-        localStorage.setItem("email", res.data.user.email);
-        localStorage.setItem("firstName", res.data.user.firstName);
-        localStorage.setItem("lastName", res.data.user.lastName);
+        localStorage.setItem("userId", user.id);
+        localStorage.setItem("username", user.username);
+        localStorage.setItem("email", user.email);
+        localStorage.setItem("firstName", user.firstName);
+        localStorage.setItem("lastName", user.lastName);
         navigate("/welcome");
       })
-      .catch((err) => {
-        setError(err.response?.data?.message || "Invalid username or password. Please try again.");
-      })
+      .catch((err) => setError(errorMessage(err, "Invalid username or password.")))
       .finally(() => setLoading(false));
   };
 
+  const clearError = () => error && setError("");
+
   return (
-    <div style={{
-      minHeight: "100vh",
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      justifyContent: "center",
-      background: "var(--bg)",
-      padding: 24,
-    }}>
-      <div className="fade-up" style={{ width: "100%", maxWidth: 420 }}>
-        <div style={{ textAlign: "center", marginBottom: 20 }}>
-          <img className="auth-logo" src={spendwiseLogo} alt="SpendWise logo" />
-          
-          <p style={{ color: "var(--text-muted)", marginTop: 1, fontSize: 14 }}>Track every rupee, own your future</p>
-        </div>
+    <AuthLayout tagline="Track every rupee, own your future">
+      <div className="auth-card">
+        <h1>Sign in</h1>
+        <p className="lead">Welcome back. Enter your details to continue.</p>
 
-        <div style={{
-          background: "var(--surface)",
-          border: "1px solid var(--border)",
-          borderRadius: 20,
-          padding: "36px 32px",
-        }}>
-          <h2 style={{ margin: "0 0 24px", fontSize: 22, fontWeight: 700 }}>Sign in</h2>
+        <form onSubmit={handleLogin} className="form-stack" noValidate>
+          <div className="field">
+            <label className="field-label" htmlFor="login-username">Username</label>
+            <input
+              id="login-username"
+              className="input-field"
+              autoComplete="username"
+              placeholder="Your username"
+              value={username}
+              onChange={(e) => { setUsername(e.target.value); clearError(); }}
+            />
+          </div>
+          <div className="field">
+            <label className="field-label" htmlFor="login-password">Password</label>
+            <input
+              id="login-password"
+              className="input-field"
+              type="password"
+              autoComplete="current-password"
+              placeholder="Your password"
+              value={password}
+              onChange={(e) => { setPassword(e.target.value); clearError(); }}
+            />
+          </div>
 
-          <form onSubmit={handleLogin} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <div>
-              <label className="field-label" style={{ display: "block", marginBottom: 6 }}>Username</label>
-              <input
-                className="input-field"
-                placeholder="Enter your username"
-                value={username}
-                onChange={(event) => {
-                  setUsername(event.target.value);
-                  setError("");
-                }}
-                required
-              />
-            </div>
-            <div>
-              <label className="field-label" style={{ display: "block", marginBottom: 6 }}>Password</label>
-              <input
-                className="input-field"
-                placeholder="Enter your password"
-                type="password"
-                value={password}
-                onChange={(event) => {
-                  setPassword(event.target.value);
-                  setError("");
-                }}
-                required
-              />
-            </div>
+          {error && <div className="alert alert-error" role="alert">{error}</div>}
 
-            {error && (
-              <div style={{ background: "rgba(255,107,107,0.1)", border: "1px solid rgba(255,107,107,0.25)", borderRadius: 10, padding: "10px 14px", fontSize: 13, color: "var(--red)" }}>
-                {error}
-              </div>
-            )}
+          <button className="btn-primary btn-block" type="submit" disabled={loading}>
+            {loading ? "Signing in…" : "Sign in"}
+          </button>
+        </form>
 
-            <button className="btn-primary" type="submit" disabled={loading} style={{ marginTop: 8, opacity: loading ? 0.7 : 1 }}>
-              {loading ? "Signing in..." : "Sign in"}
-            </button>
-          </form>
-
-          <p style={{ textAlign: "center", marginTop: 24, fontSize: 13, color: "var(--text-muted)" }}>
-            New here?{" "}
-            <Link to="/register" style={{ color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}>Create an account</Link>
-          </p>
-        </div>
+        <p className="auth-foot">
+          New here? <Link to="/register" className="link-btn">Create an account</Link>
+        </p>
       </div>
-      <Footer />
-    </div>
+    </AuthLayout>
   );
 }
 

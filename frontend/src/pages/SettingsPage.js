@@ -1,83 +1,120 @@
 import React, { useEffect, useState } from "react";
 import api from "../api";
+import Icon from "../components/Icon";
+import { useToast } from "../components/Toast";
+import { useSignOut } from "../components/Sidebar";
+import { errorMessage, formatCurrency } from "../lib/format";
+
+function ProfileRow({ label, children }) {
+  return (
+    <div className="row-item" style={{ justifyContent: "space-between" }}>
+      <span style={{ color: "var(--text-muted)" }}>{label}</span>
+      <strong style={{ textAlign: "right", overflowWrap: "anywhere" }}>{children}</strong>
+    </div>
+  );
+}
 
 function SettingsPage() {
   const [profile, setProfile] = useState(null);
   const [weeklyBudget, setWeeklyBudget] = useState("");
-  const [status, setStatus] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState({ loading: true, error: "" });
+  const [budgetError, setBudgetError] = useState("");
   const [saving, setSaving] = useState(false);
+  const toast = useToast();
+  const signOut = useSignOut();
 
   useEffect(() => {
     api.get("/users/me")
       .then((res) => {
         setProfile(res.data);
-        setWeeklyBudget(res.data.weeklyBudget || "");
+        setWeeklyBudget(Number(res.data.weeklyBudget) > 0 ? String(res.data.weeklyBudget) : "");
+        setStatus({ loading: false, error: "" });
       })
-      .catch(() => setStatus("Unable to load profile settings."))
-      .finally(() => setLoading(false));
+      .catch((err) => setStatus({ loading: false, error: errorMessage(err, "Couldn't load your settings.") }));
   }, []);
 
   const handleSubmit = (event) => {
     event.preventDefault();
+    const value = weeklyBudget === "" ? 0 : Number(weeklyBudget);
+    if (Number.isNaN(value) || value < 0) {
+      setBudgetError("Enter zero or a positive amount");
+      return;
+    }
+    setBudgetError("");
     setSaving(true);
-    setStatus("");
-
-    api.put("/users/me/budget", { weeklyBudget: Number(weeklyBudget || 0) })
+    api.put("/users/me/budget", { weeklyBudget: value })
       .then((res) => {
         setProfile(res.data);
-        setWeeklyBudget(res.data.weeklyBudget || "");
-        setStatus("Budget updated successfully.");
+        toast.success(value > 0 ? `Weekly budget set to ${formatCurrency(value)}` : "Weekly budget removed");
       })
-      .catch((error) => setStatus(error.response?.data?.message || "Could not update budget."))
+      .catch((err) => toast.error(errorMessage(err, "Couldn't update your budget.")))
       .finally(() => setSaving(false));
   };
 
-  if (loading) {
-    return <div className="skeleton" style={{ height: 220 }} />;
+  if (status.loading) {
+    return <div className="grid grid-2">{[1, 2].map((i) => <div key={i} className="skeleton" style={{ height: 260 }} />)}</div>;
+  }
+
+  if (status.error) {
+    return <div className="card empty-state" role="alert"><strong>{status.error}</strong></div>;
   }
 
   return (
-    <div className="fade-in">
+    <div className="fade-in" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <div className="page-header">
         <div>
-          <p className="eyebrow">Workspace settings</p>
-          <h1>Account controls</h1>
+          <h1>Settings</h1>
+          <p className="page-sub">Your account and spending limits.</p>
         </div>
       </div>
 
-      <div className="settings-grid">
-        <section className="glass settings-card">
-          <h2>Profile</h2>
-          <div className="profile-line"><span>Name</span><strong>{profile?.firstName} {profile?.lastName}</strong></div>
-          <div className="profile-line"><span>Username</span><strong>{profile?.username}</strong></div>
-          <div className="profile-line"><span>Email</span><strong>{profile?.email}</strong></div>
-          <div className="profile-line"><span>Status</span><strong>{profile?.isEmailVerified ? "Verified" : "Pending verification"}</strong></div>
+      <div className="grid grid-2">
+        <section className="card" aria-labelledby="profile-title">
+          <h2 id="profile-title" className="card-title" style={{ marginBottom: 8 }}>Profile</h2>
+          <div className="row-list">
+            <ProfileRow label="Name">{profile.firstName} {profile.lastName}</ProfileRow>
+            <ProfileRow label="Username">@{profile.username}</ProfileRow>
+            <ProfileRow label="Email">{profile.email}</ProfileRow>
+            <ProfileRow label="Email status">
+              <span style={{ color: profile.isEmailVerified ? "var(--good-text)" : "var(--warn-text)" }}>
+                {profile.isEmailVerified ? "Verified" : "Not verified"}
+              </span>
+            </ProfileRow>
+          </div>
         </section>
 
-        <section className="glass settings-card">
-          <h2>Budget guardrail</h2>
-          <p style={{ color: "var(--text-muted)", lineHeight: 1.6, marginTop: 0 }}>
-            Set the weekly target used by the dashboard to show spend health and remaining runway.
+        <section className="card" aria-labelledby="budget-title">
+          <h2 id="budget-title" className="card-title">Weekly budget</h2>
+          <p className="page-sub" style={{ margin: "6px 0 18px", lineHeight: 1.5 }}>
+            The dashboard compares the last 7 days of spending with this amount. Leave it empty to turn it off.
           </p>
-          <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <label className="field-label">Weekly budget (Rs.)</label>
-            <input
-              className="input-field"
-              type="number"
-              min="0"
-              step="0.01"
-              value={weeklyBudget}
-              onChange={(event) => setWeeklyBudget(event.target.value)}
-              placeholder="0.00"
-            />
-            <button className="btn-primary" type="submit" disabled={saving} style={{ opacity: saving ? 0.7 : 1 }}>
-              {saving ? "Saving..." : "Save budget"}
-            </button>
+          <form onSubmit={handleSubmit} className="form-stack" noValidate>
+            <div className="field">
+              <label className="field-label" htmlFor="weekly-budget">Amount (Rs.)</label>
+              <input
+                id="weekly-budget"
+                className={`input-field${budgetError ? " invalid" : ""}`}
+                inputMode="decimal"
+                placeholder="e.g. 15000"
+                value={weeklyBudget}
+                onChange={(e) => { setWeeklyBudget(e.target.value); setBudgetError(""); }}
+                aria-invalid={Boolean(budgetError)}
+                aria-describedby={budgetError ? "budget-error" : undefined}
+              />
+              {budgetError && <span id="budget-error" className="field-error">{budgetError}</span>}
+            </div>
+            <button className="btn-primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save budget"}</button>
           </form>
-          {status && <p className="form-status">{status}</p>}
         </section>
       </div>
+
+      <section className="card" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+        <div>
+          <h2 className="card-title">Sign out</h2>
+          <p className="page-sub">You'll need your password to sign back in.</p>
+        </div>
+        <button className="btn-secondary" onClick={signOut}><Icon name="logout" />Sign out</button>
+      </section>
     </div>
   );
 }
