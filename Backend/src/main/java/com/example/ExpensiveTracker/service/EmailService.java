@@ -1,97 +1,118 @@
 package com.example.ExpensiveTracker.service;
 
-import org.springframework.beans.factory.annotation.Autowired;
+import com.example.ExpensiveTracker.exception.EmailDeliveryException;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.SimpleMailMessage;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
-import jakarta.mail.MessagingException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.util.HtmlUtils;
 import jakarta.mail.internet.MimeMessage;
 import lombok.extern.slf4j.Slf4j;
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 
+/**
+ * Sends the app's emails. With BREVO_API_KEY set they go through Brevo's HTTPS API, because
+ * Render's free plan blocks the SMTP ports. Without it (local development) they go through SMTP.
+ * Every failure is reported as an {@link EmailDeliveryException}.
+ */
 @Service
 @Slf4j
 public class EmailService {
 
-    @Autowired
-    private JavaMailSender mailSender;
+    private static final String SENDER_NAME = "SpendWise";
 
-    @Value("${spring.mail.from:noreply@spendwise.com}")
-    private String fromEmail;
+    private final JavaMailSender mailSender;
+    private final String fromEmail;
+    private final String frontendUrl;
+    private final String brevoApiKey;
+    private final RestClient brevo;
 
-    @Value("${app.frontend.url:http://localhost:3000}")
-    private String frontendUrl;
+    public EmailService(JavaMailSender mailSender,
+                        @Value("${spring.mail.from:noreply@spendwise.com}") String fromEmail,
+                        @Value("${app.frontend.url:http://localhost:3000}") String frontendUrl,
+                        @Value("${app.brevo.api-key:}") String brevoApiKey,
+                        @Value("${app.brevo.url:https://api.brevo.com/v3}") String brevoUrl) {
+        this.mailSender = mailSender;
+        this.fromEmail = fromEmail.trim();
+        this.frontendUrl = frontendUrl.trim().replaceAll("/+$", "");
+        this.brevoApiKey = brevoApiKey.trim();
+
+        JdkClientHttpRequestFactory requests = new JdkClientHttpRequestFactory(
+            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
+        requests.setReadTimeout(Duration.ofSeconds(10));
+        this.brevo = RestClient.builder().baseUrl(brevoUrl).requestFactory(requests).build();
+    }
 
     /**
      * Send email verification email
      */
     public void sendVerificationEmail(String toEmail, String firstName, String verificationToken) {
-        try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-
-            String verificationLink = frontendUrl + "/verify-email?token=" + verificationToken;
-            String htmlContent = buildVerificationEmailHtml(firstName, verificationLink);
-
-            helper.setTo(toEmail);
-            helper.setFrom(fromEmail);
-            helper.setSubject("Verify Your SpendWise Account Email");
-            helper.setText(htmlContent, true);
-
-            mailSender.send(message);
-            log.info("Verification email sent successfully to: {}", toEmail);
-        } catch (MessagingException e) {
-            log.error("Failed to send verification email to: {}", toEmail, e);
-            throw new RuntimeException("Failed to send verification email", e);
-        }
+        String link = frontendUrl + "/verify-email?token=" + verificationToken;
+        send(toEmail, "Verify Your SpendWise Account Email",
+            buildVerificationEmailHtml(HtmlUtils.htmlEscape(firstName), link));
     }
 
     /**
      * Send welcome email after email verification
      */
     public void sendWelcomeEmail(String toEmail, String firstName, String lastName) {
-        try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-
-            String htmlContent = buildWelcomeEmailHtml(firstName, lastName);
-
-            helper.setTo(toEmail);
-            helper.setFrom(fromEmail);
-            helper.setSubject("Welcome to SpendWise!");
-            helper.setText(htmlContent, true);
-
-            mailSender.send(message);
-            log.info("Welcome email sent successfully to: {}", toEmail);
-        } catch (MessagingException e) {
-            log.error("Failed to send welcome email to: {}", toEmail, e);
-            throw new RuntimeException("Failed to send welcome email", e);
-        }
+        send(toEmail, "Welcome to SpendWise!",
+            buildWelcomeEmailHtml(HtmlUtils.htmlEscape(firstName), HtmlUtils.htmlEscape(lastName)));
     }
 
     /**
      * Send password reset email
      */
     public void sendPasswordResetEmail(String toEmail, String firstName, String resetToken) {
+        String link = frontendUrl + "/reset-password?token=" + resetToken;
+        send(toEmail, "Reset Your SpendWise Password",
+            buildPasswordResetEmailHtml(HtmlUtils.htmlEscape(firstName), link));
+    }
+
+    private void send(String toEmail, String subject, String html) {
+        boolean useBrevo = !brevoApiKey.isEmpty();
         try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-
-            String resetLink = frontendUrl + "/reset-password?token=" + resetToken;
-            String htmlContent = buildPasswordResetEmailHtml(firstName, resetLink);
-
-            helper.setTo(toEmail);
-            helper.setFrom(fromEmail);
-            helper.setSubject("Reset Your SpendWise Password");
-            helper.setText(htmlContent, true);
-
-            mailSender.send(message);
-            log.info("Password reset email sent successfully to: {}", toEmail);
-        } catch (MessagingException e) {
-            log.error("Failed to send password reset email to: {}", toEmail, e);
-            throw new RuntimeException("Failed to send password reset email", e);
+            if (useBrevo) {
+                sendWithBrevo(toEmail, subject, html);
+            } else {
+                sendWithSmtp(toEmail, subject, html);
+            }
+            log.info("Email \"{}\" sent through {}", subject, useBrevo ? "Brevo" : "SMTP");
+        } catch (Exception e) {
+            log.error("Failed to send email \"{}\" through {}: {}", subject, useBrevo ? "Brevo" : "SMTP", e.getMessage());
+            throw new EmailDeliveryException("We couldn't send the email right now. Please try again in a few minutes.", e);
         }
+    }
+
+    private void sendWithBrevo(String toEmail, String subject, String html) {
+        brevo.post()
+            .uri("/smtp/email")
+            .header("api-key", brevoApiKey)
+            .contentType(MediaType.APPLICATION_JSON)
+            .accept(MediaType.APPLICATION_JSON)
+            .body(Map.of(
+                "sender", Map.of("name", SENDER_NAME, "email", fromEmail),
+                "to", List.of(Map.of("email", toEmail)),
+                "subject", subject,
+                "htmlContent", html))
+            .retrieve()
+            .toBodilessEntity();
+    }
+
+    private void sendWithSmtp(String toEmail, String subject, String html) throws Exception {
+        MimeMessage message = mailSender.createMimeMessage();
+        MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+        helper.setTo(toEmail);
+        helper.setFrom(fromEmail, SENDER_NAME);
+        helper.setSubject(subject);
+        helper.setText(html, true);
+        mailSender.send(message);
     }
 
     /**

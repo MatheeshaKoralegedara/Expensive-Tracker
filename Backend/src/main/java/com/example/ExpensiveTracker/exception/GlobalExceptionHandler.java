@@ -1,5 +1,6 @@
 package com.example.ExpensiveTracker.exception;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -36,6 +37,28 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BadRequestException.class)
     public ResponseEntity<ErrorResponse> handleInvalidInput(BadRequestException ex) {
         return error(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    @ExceptionHandler(EmailDeliveryException.class)
+    public ResponseEntity<ErrorResponse> handleEmailDelivery(EmailDeliveryException ex) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
+    }
+
+    @ExceptionHandler(TooManyRequestsException.class)
+    public ResponseEntity<ErrorResponse> handleTooManyRequests(TooManyRequestsException ex) {
+        return error(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage());
+    }
+
+    /** Only reached with the right password, so the address can go back to its owner. */
+    @ExceptionHandler(EmailNotVerifiedException.class)
+    public ResponseEntity<ErrorResponse> handleEmailNotVerified(EmailNotVerifiedException ex) {
+        ErrorResponse body = ErrorResponse.builder()
+            .message(ex.getMessage())
+            .status(HttpStatus.FORBIDDEN.value())
+            .timestamp(System.currentTimeMillis())
+            .unverifiedEmail(ex.getEmail())
+            .build();
+        return new ResponseEntity<>(body, HttpStatus.FORBIDDEN);
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
@@ -95,4 +118,6 @@ class ErrorResponse {
     private int status;
     private long timestamp;
     private Map<String, String> errors;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String unverifiedEmail;
 }

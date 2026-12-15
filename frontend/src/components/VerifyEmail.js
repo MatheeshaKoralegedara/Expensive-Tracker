@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import api from "../api";
 import AuthLayout from "./AuthLayout";
 import Icon from "./Icon";
+import ResendVerification from "./ResendVerification";
 import { errorMessage } from "../lib/format";
 
 function VerifyEmail() {
@@ -61,10 +62,8 @@ function VerifyEmail() {
             <div className="status-icon bad"><Icon name="close" size={30} strokeWidth={2.5} /></div>
             <h1>Couldn't verify</h1>
             <p className="lead">{message}</p>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <Link to="/" className="btn-primary btn-block">Go to sign in</Link>
-              <Link to="/register" className="btn-secondary btn-block">Create a new account</Link>
-            </div>
+            <ResendVerification className="btn-primary" />
+            <p className="auth-foot">Already verified? <Link to="/" className="link-btn">Sign in</Link></p>
           </>
         )}
       </div>

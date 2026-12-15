@@ -3,6 +3,27 @@
 ## Overview
 The application now sends verification emails to users during registration. This guide explains how to configure email sending for different email providers.
 
+## Live site (Render free plan): use Brevo
+
+Render's free web services block the SMTP ports (25, 465 and 587), so Gmail and every other SMTP
+option below fail there. With `BREVO_API_KEY` set, the app sends through Brevo's HTTPS API instead.
+
+1. Create a free account at [Brevo](https://www.brevo.com) (300 emails a day).
+2. Under **Senders**, add the address you want to send from and confirm it.
+3. Under **SMTP & API > API Keys**, create an API key. Use an API key, not an SMTP key.
+4. In Render, open the backend service, then **Environment**, and set:
+   - `BREVO_API_KEY`: the key from step 3
+   - `SPRING_MAIL_FROM`: the sender address from step 2
+   - `APP_FRONTEND_URL`: the address of the live frontend, used for the link in the email
+5. If Brevo has IP address restriction on for API keys, turn it off or allow Render's addresses.
+
+Brevo replaces a free sender address such as `@gmail.com` with one ending in `@brevosend.com`. For
+your own address, and fewer emails in spam, authenticate a domain you own in Brevo.
+
+If an email fails, the Render log has a line starting `Failed to send email`, with Brevo's reason.
+
+Leave `BREVO_API_KEY` unset on your own computer to use SMTP as described below.
+
 ## Email Configuration
 
 ### Option 1: Gmail (Recommended for Development)

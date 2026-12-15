@@ -40,6 +40,10 @@ public class User {
     @Column(name = "email_verification_token")
     private String emailVerificationToken;
 
+    /** When the last verification email went out; null when none was delivered. */
+    @Column(name = "verification_sent_at")
+    private LocalDateTime verificationSentAt;
+
     @Column(name = "weekly_budget", nullable = false, precision = 10, scale = 2)
     private BigDecimal weeklyBudget = BigDecimal.ZERO;
 
