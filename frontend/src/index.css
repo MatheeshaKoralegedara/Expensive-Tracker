@@ -295,6 +295,31 @@ select.input-field { appearance: none; cursor: pointer; padding-right: 36px;
 .insight-icon.good { background: var(--good-tint); color: var(--good-text); }
 .only-mobile { display: none; }
 
+/* Goals */
+.goal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 16px; }
+.goal-card { display: flex; flex-direction: column; gap: 12px; }
+.goal-card .card-title { overflow-wrap: anywhere; }
+.goal-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 4px; }
+.goal-lines { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 18px 32px; }
+.goal-lines .label { min-width: 0; overflow-wrap: anywhere; }
+.goal-history { max-height: 50vh; overflow-y: auto; }
+.meter.reached > div { background: var(--good); }
+.stat-helper.good, .stat-helper.warn { font-weight: 500; }
+
+/* Import */
+.file-drop { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 40px 20px; text-align: center;
+  border: 2px dashed var(--border-strong); border-radius: 14px; color: var(--text); cursor: pointer; }
+.file-drop:hover, .file-drop:focus-within { border-color: var(--accent); background: var(--accent-tint); }
+.file-drop svg { color: var(--accent-text); }
+.import-settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 12px; }
+.import-row select.input-field { width: 170px; min-height: 38px; }
+.import-row .amount { min-width: 110px; text-align: right; }
+.import-row.inactive .title, .import-row.inactive .amount { opacity: .6; }
+.import-status.problem { color: var(--bad-text); }
+.import-status.duplicate { color: var(--warn-text); }
+.import-bar { position: sticky; bottom: 16px; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 16px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface-2); box-shadow: 0 12px 32px rgba(0,0,0,.45); }
+
 /* Expenses table */
 .table-wrap { overflow-x: auto; }
 .t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
@@ -302,7 +327,7 @@ select.input-field { appearance: none; cursor: pointer; padding-right: 36px;
 .t thead th { font-size: 12px; font-weight: 600; color: var(--text-muted); background: var(--sidebar); white-space: nowrap; }
 .t tbody tr { transition: background .15s; }
 .t tbody tr:hover { background: #1A1B23; }
-.t tbody tr:last-child td { border-bottom: 0; }
+.t tbody tr:last-child td, .t tbody tr:last-child th { border-bottom: 0; }
 .t .num { text-align: right; }
 .t .muted { color: var(--text-soft); white-space: nowrap; }
 .row-actions { display: flex; justify-content: flex-end; gap: 6px; }
@@ -444,6 +469,12 @@ select.input-field { appearance: none; cursor: pointer; padding-right: 36px;
   .page-header .hide-mobile { display: none; }
   .only-mobile { display: inline-flex; }
   .bill-row { flex-wrap: wrap; }
+  .page-actions .btn-secondary { padding: 0 12px; }
+  .import-row { flex-wrap: wrap; }
+  .import-row .title { white-space: normal; overflow-wrap: anywhere; }
+  .import-row .amount { min-width: 0; }
+  .import-row select.input-field { order: 1; width: calc(100% - 30px); margin-left: 30px; }
+  .import-bar { bottom: 100px; }
   .bill-row .bill-actions { flex: 1 1 100%; justify-content: flex-end; }
   .bill-row .title { white-space: normal; }
   .grid-2, .grid-3 { grid-template-columns: 1fr; }

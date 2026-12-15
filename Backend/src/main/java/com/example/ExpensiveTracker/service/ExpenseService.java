@@ -86,18 +86,42 @@ public class ExpenseService {
 
     @Transactional(readOnly = true)
     public ExpensePage search(ExpenseFilter filter, String sort, String dir, int page, int size, Long userId) {
-        if (!SORTABLE.contains(sort)) {
-            throw new BadRequestException("Cannot sort by that field");
-        }
-        Sort.Direction direction = "asc".equalsIgnoreCase(dir) ? Sort.Direction.ASC : Sort.Direction.DESC;
-        // The id breaks ties, so rows never repeat or go missing between pages.
-        Sort order = Sort.by(direction, sort).and(Sort.by(Sort.Direction.DESC, "id"));
+        Sort order = order(sort, dir);
         int pageSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
 
         Specification<Expense> spec = ExpenseSpecs.matching(filter, userId);
         Page<Expense> result = expenseRepository.findAll(spec, PageRequest.of(Math.max(page, 0), pageSize, order));
         return new ExpensePage(result.getContent(), result.getNumber(), result.getSize(),
                 result.getTotalElements(), result.getTotalPages(), sum(spec));
+    }
+
+    private static Sort order(String sort, String dir) {
+        if (!SORTABLE.contains(sort)) {
+            throw new BadRequestException("Cannot sort by that field");
+        }
+        Sort.Direction direction = "asc".equalsIgnoreCase(dir) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        // The id breaks ties, so rows never repeat or go missing between pages.
+        return Sort.by(direction, sort).and(Sort.by(Sort.Direction.DESC, "id"));
+    }
+
+    /** Every match as CSV, in the same order as the search. */
+    @Transactional(readOnly = true)
+    public String exportCsv(ExpenseFilter filter, String sort, String dir, Long userId) {
+        return ExpenseCsv.write(expenseRepository.findAll(ExpenseSpecs.matching(filter, userId), order(sort, dir)));
+    }
+
+    /** Saves all of them, or none when one fails. */
+    @Transactional
+    public int importAll(List<ExpenseRequest> requests, Long userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        List<Expense> expenses = requests.stream().map(request -> {
+            Expense expense = new Expense();
+            apply(request, expense);
+            expense.setUser(user);
+            return expense;
+        }).toList();
+        return expenseRepository.saveAll(expenses).size();
     }
 
     private BigDecimal sum(Specification<Expense> spec) {

@@ -5,14 +5,18 @@ import com.example.ExpensiveTracker.dto.ExpenseFilter;
 import com.example.ExpensiveTracker.dto.ExpensePage;
 import com.example.ExpensiveTracker.dto.ExpenseRequest;
 import com.example.ExpensiveTracker.dto.ExpenseSuggestion;
+import com.example.ExpensiveTracker.dto.ImportRequest;
 import com.example.ExpensiveTracker.model.Expense;
 import com.example.ExpensiveTracker.service.ExpenseService;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -51,6 +55,24 @@ public class ExpenseController {
             @RequestParam(defaultValue = "20") int size,
             @AuthenticationPrincipal Long userId) {
         return expenseService.search(filter, sort, dir, page, size, userId);
+    }
+
+    /** Everything that matches the filters, as a CSV file. */
+    @GetMapping("/export")
+    public ResponseEntity<byte[]> export(
+            @ModelAttribute ExpenseFilter filter,
+            @RequestParam(defaultValue = "date") String sort,
+            @RequestParam(defaultValue = "desc") String dir,
+            @AuthenticationPrincipal Long userId) {
+        return ResponseEntity.ok()
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .body(expenseService.exportCsv(filter, sort, dir, userId).getBytes(StandardCharsets.UTF_8));
+    }
+
+    @PostMapping("/import")
+    public Map<String, Integer> importAll(@Valid @RequestBody ImportRequest request,
+                                          @AuthenticationPrincipal Long userId) {
+        return Map.of("imported", expenseService.importAll(request.expenses(), userId));
     }
 
     @GetMapping("/suggestions")
